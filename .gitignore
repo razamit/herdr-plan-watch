@@ -1,0 +1,7 @@
+gpui-kit.d.ts
+jsconfig.json
+.DS_Store
+
+local.json
+__pycache__/
+*.py[cod]

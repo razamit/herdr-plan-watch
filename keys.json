@@ -1,0 +1,5 @@
+{
+  "layout:plan-watch": {
+    "ctrl-shift-u": "plan-watch-tabs.open-usage"
+  }
+}
