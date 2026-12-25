@@ -4,6 +4,17 @@ A [Herdr](https://herdr.dev) layout for macOS. Open **Usage** with
 **Ctrl+Shift+U** to see plan limits, reset times and a red warning when
 a limit may run out early. Codex also shows available free resets.
 
+The sidebar is one list: each space with its agents under it. Click the
+arrow to open or close a space. A closed space still tells you what is
+going on inside: a red mark when an agent needs you, a dot when one is
+done, a spinner when one is working, with a number when there is more
+than one. The number after the name is how many agent sessions it has.
+
+Two buttons above the list act on all of it. One opens or closes every
+space. The other keeps active spaces at the top: needs you first, then
+done, then working. It is on at first. Turn it off to keep your own order
+and drag spaces around.
+
 Hover over a space or folder to open it in Finder. The button beside a
 file opens it in its default app. The tab strip follows the active tab.
 
@@ -25,13 +36,153 @@ file opens it in its default app. The tab strip follows the active tab.
 ## Add the layout
 
 1. Review the [recipe](RECIPE.md) and files. Copy [the layout](layouts/plan-watch.json)
-   to `~/.config/herdr-app/layouts/` and the five folders in [mods](mods/)
+   to `~/.config/herdr-app/layouts/` and the four folders in [mods](mods/)
    to `~/.config/herdr-app/mods/`. Use your Herdr app home if you moved it.
    Keep existing files if a name conflicts.
 2. Merge [the shortcut](keys.json) into your Herdr app home's `keys.json`.
    Check terminal and global shortcuts for conflicts.
 3. Press **Ctrl+Shift+L** and choose **Plan Watch**. Use the same picker
    to return to your previous layout.
+
+### Keep the Claude limits current (optional)
+
+usagebar learns the Claude limits from Claude Code's status line. Each
+session sends them on every redraw, and an idle one sends old figures that
+replace newer ones. `mods/plan-watch-usage/statusline.py` sits in between.
+It remembers the limits of the newest reply and makes every session send
+those. A limit reset in the middle of a window still gets through.
+
+1. Back up `~/.claude/settings.json` and look for a `statusLine` entry.
+2. If there is none, add one. It shows usagebar's short line, such as
+   `5h:66% 7d:42%`. Change the path if you moved your Herdr app home.
+
+   With no settings file yet, or an empty one, this is the whole file:
+
+   ```json
+   {
+     "statusLine": {
+       "type": "command",
+       "command": "python3 ~/.config/herdr-app/mods/plan-watch-usage/statusline.py"
+     }
+   }
+   ```
+
+   With settings already in the file, add only the `statusLine` part inside
+   the outer braces, and put a comma between it and its neighbor. The
+   `model` line here stands for what you already have:
+
+   ```json
+   {
+     "model": "opus",
+     "statusLine": {
+       "type": "command",
+       "command": "python3 ~/.config/herdr-app/mods/plan-watch-usage/statusline.py"
+     }
+   }
+   ```
+
+3. If you already have a status line, leave the entry alone and feed the
+   filter from your own script. With `--quiet` it prints nothing and does
+   not wait. In a shell script that has read its input into `$input`:
+
+   ```sh
+   printf '%s' "$input" | python3 ~/.config/herdr-app/mods/plan-watch-usage/statusline.py --quiet
+   ```
+
+   If that script or your settings already run `usagebar statusline`,
+   replace that call. Otherwise the old figures still get in.
+
+To undo it, restore the backup. If there was no settings file before,
+remove the `statusLine` part.
+
+Each Claude config folder and account has its own newest limits. If you use
+more than one folder (`CLAUDE_CONFIG_DIR`), also add a `[[claude.profiles]]`
+entry for each, the default one included, to usagebar's `config.toml`.
+Without them usagebar keeps a single Claude reading for all.
+
+### Status bar for Claude Code (optional)
+
+`mods/plan-watch-usage/claude_bar.py` draws a fuller status line under
+Claude Code. It shows the model and effort, folder, git branch, session
+name, context use, cost, and what is left of each plan limit.
+
+```text
+[Opus high] weather-app | main | Hourly forecast
+[####------] 42% 84k/200k | Σ 134k (1a) | $1.5000
+Claude      5h 66% pace: +16% 2h 30m  |  7d 42% pace: -20% 4d 7h
+Antigravity 5h 88% pace: +20% 3h 22m  |  7d 17% pace: -19% 2d 12h
+Codex       5h 29% pace: -16% 2h 15m  |  7d 54% pace: -16% 4d 20h
+```
+
+`Σ` adds the context of the session's subagents, here one. Pace compares
+what you used with spending the limit evenly: below zero means it may run
+out early.
+
+It already includes the filter above, so use one or the other. Back up
+`~/.claude/settings.json` first. If it has no `statusLine`, add one. This
+is the whole file when you have no settings yet:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 ~/.config/herdr-app/mods/plan-watch-usage/claude_bar.py"
+  }
+}
+```
+
+In a file with other settings, add only the `statusLine` part, with a comma
+between it and its neighbor, as in the second example above.
+
+If it has one, keep it unless you decide to switch. Restoring the backup
+brings the old one back. Rows for tools you don't have are left out, and
+the bar works without usagebar. The Claude row shows the account's newest
+limits, also in a session that has been idle. A limit that has reset since
+the last reading is left out, and a reading of 30 minutes or more shows its
+age.
+
+The Codex and Antigravity figures are the ones the Usage panel keeps. The
+bar can't tell which panes are open, so it refreshes both in the background
+whenever their CLIs are installed, even if you only use Claude. To limit
+it, list the providers you want in `~/.config/plan-watch-usage/config.toml`.
+The Usage panel follows the same list:
+
+```toml
+[ui]
+providers = ["claude"]
+```
+
+### Update from the first version
+
+The first version had separate Spaces and Agents lists. To move to the
+single list:
+
+1. If you made a `local.json`, copy it aside. Replacing the folder in the
+   next step would delete it:
+
+   ```sh
+   cp ~/.config/herdr-app/mods/plan-watch-usage/local.json ~/plan-watch-local.json
+   ```
+
+2. Copy `mods/plan-watch-tree` to your Herdr app home's `mods` folder, and
+   replace `plan-watch-tabs`, `plan-watch-files` and `plan-watch-usage`
+   with the new copies. Then put your `local.json` back:
+
+   ```sh
+   cp ~/plan-watch-local.json ~/.config/herdr-app/mods/plan-watch-usage/local.json
+   ```
+
+3. Replace `layouts/plan-watch.json`. If you changed that file, edit it
+   instead: point the `spaces` block at `plan-watch-tree`, remove the
+   `agents` block and set the sidebar to 380 px.
+4. Delete `mods/plan-watch-spaces` and `mods/plan-watch-agents`, unless
+   another layout of yours uses them.
+
+The shortcut has not changed. Pinned agents stay pinned. The old sort menu
+is gone: agents are listed pinned first, then needs you, done, working and
+idle, newest first. In the narrow sidebar the numbered agent buttons are
+gone too: each space shows one mark for its most urgent agent, so widen the
+sidebar and open the space to pick an agent.
 
 The mods look on PATH and in common install folders, including
 `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. To override the
@@ -68,12 +219,23 @@ its config. Keep local settings out of shared copies.
   billing fallback.
 - For collection only, Python runs usagebar and refreshes `codex app-server`
   and `agy usage` in the background. Those CLIs may contact their providers.
-  Python checks the provider list in usagebar’s config first. It makes
-  no network requests and reads no credentials or session logs.
+  Python checks the provider list in usagebar’s config first. The
+  collector makes no network requests and reads no credentials or session logs.
   It caches limits, recent samples and reset details in the owner-only
   `~/.cache/plan-watch` folder.
-- Spaces uses Herdr's `hc` to list machines and to remove and re-add a
-  connection when you choose to reconnect. Spaces and Files run Git to
+- The optional status line filter reads the end of the session's transcript
+  to find the time of the last reply, and the signed-in address and
+  organization in Claude Code's own `.claude.json` to keep accounts apart.
+  In `~/.cache/plan-watch` it keeps the newest limits and their reply time
+  for each config folder and account. The file name holds a hash of those
+  two. The address and your messages are never written there. It runs
+  `usagebar statusline` and stops it after five seconds.
+- The optional status bar runs `git branch`, reads token counts from the
+  session's subagent transcripts and keeps the totals in the temporary
+  folder. It starts the same background refresh as the Usage panel, for
+  every provider in usagebar's list and not only those with open panes.
+- The space list uses Herdr's `hc` to list machines and to remove and re-add a
+  connection when you choose to reconnect. The space list and Files run Git to
   read repository status. Files lists folders with `sh` or PowerShell on
   Windows hosts and reads files you preview. These operations can run on
   the space's machine. The local buttons run macOS `open`.

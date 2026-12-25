@@ -4,13 +4,15 @@ Copyright 2026 Amit Raz
 Plan Watch is distributed under the Apache License 2.0.
 
 The layout and plan-watch-tabs derive from Herdr's main layout and tabs
-(0.1.12), with later tab behavior from 0.1.20. The agents list in
-plan-watch-agents derives from Herdr 0.1.20. The plan-watch-spaces and
-plan-watch-files mods derive from Herdr 0.1.21. These Herdr sources are
-licensed under the Apache License 2.0. The agents folder retains its own
-copy of that license. See https://github.com/herdrdev/herdr-app.
+(0.1.12), with later tab behavior from 0.1.20. The space list in
+plan-watch-tree joins Herdr's spaces (0.1.21) and agents (0.1.20) mods,
+with changes. The plan-watch-files mod derives from Herdr 0.1.21. These
+Herdr sources are licensed under the Apache License 2.0. The
+plan-watch-tree folder retains its own copy of that license.
+See https://github.com/herdrdev/herdr-app.
 
-The folder and external link icons are from Lucide (https://lucide.dev).
+The folder, external link, open all, close all and active first icons are
+from Lucide (https://lucide.dev).
 See LICENSE-Lucide.txt.
 
 The layout adaptations, usage panel, shared models, tab notifications,

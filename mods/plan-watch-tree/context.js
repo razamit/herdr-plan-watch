@@ -1,6 +1,6 @@
 // Adapted from senna’s Agent Usage v0.5.33 (MIT). Uses shared Plan Watch binary and config lookup.
 import { agents, appHome, exec, home, readTextFile, terminals } from "herdr";
-import { AGENT_IDS, launch } from "./model.js";
+import { AGENT_IDS, launch } from "./usage-model.js";
 
 const REFRESH_MS = 15000;
 const CLI_TIMEOUT_MS = 10000;

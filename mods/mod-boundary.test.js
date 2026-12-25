@@ -1,5 +1,5 @@
 // Mod boundary: herdr-app loads a mod's modules only from inside its own folder.
-// The tabs and agents mods share plan-watch-usage's single model.js through copies.
+// The tabs and tree mods share plan-watch-usage's single model.js through copies.
 // Run with: node --experimental-vm-modules --test 'app/**/*.test.js'
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -73,9 +73,9 @@ test("the boundary check flags a sibling-mod import and accepts a folder-local o
   assert.equal(escapesMod(modPath, modPath, "./model.js"), false);
 });
 
-for (const mod of ["plan-watch-tabs", "plan-watch-agents"]) {
-  test(`${mod}/model.js is a copy of the single plan-watch-usage/model.js`, () => {
-    const link = join(modsDir, mod, "model.js");
+for (const [mod, file] of [["plan-watch-tabs", "model.js"], ["plan-watch-tree", "usage-model.js"]]) {
+  test(`${mod}/${file} is a copy of the single plan-watch-usage/model.js`, () => {
+    const link = join(modsDir, mod, file);
     const real = join(modsDir, "plan-watch-usage", "model.js");
     assert.ok(lstatSync(link).isFile(), `${link} must be a regular copy of ${real}`);
     assert.equal(

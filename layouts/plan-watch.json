@@ -25,18 +25,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "plan-watch-spaces"
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 90
-            },
-            {
-              "id": "agents",
-              "type": "block",
-              "content": {
-                "mod": "plan-watch-agents"
+                "mod": "plan-watch-tree"
               },
               "size": {
                 "weight": 1
@@ -60,7 +49,7 @@
         }
       ],
       "size": {
-        "px": 268
+        "px": 380
       },
       "min": 44,
       "max": 480,

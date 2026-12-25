@@ -179,6 +179,9 @@ export class Host {
     this.agents = () => [];
     this.panes = () => [];
     this.terminals = () => [];
+    this.spaces = () => [{ id: "s1", name: "Workspace", active: true, tabs: [] }];
+    this.machines = () => [{ name: null, layout: "ready" }];
+    this.platform = "macos";
     this.hc = () => jsonResult(null, 1);
     this.checking = false;
     this.windowVisible = true;
@@ -347,7 +350,7 @@ function herdrModule(host, legacy) {
   return synthetic("herdr", [
     "exec", "home", "appHome", "readTextFile", "watchFolder", "notify",
     "agents", "panes", "layout", "theme", "settings",
-    "spaces", "run", "openOverlay", "window", "shared", "nextCommand",
+    "spaces", "machines", "run", "openOverlay", "window", "shared", "nextCommand",
     "terminals", "hc", "focused", "props", "setShared", "setAgentOrder", "closeOverlay",
     ...(legacy ? [] : ["checking", "layoutOptions"]),
   ], function () {
@@ -362,14 +365,15 @@ function herdrModule(host, legacy) {
     this.setExport("layout", () => host.layout);
     this.setExport("theme", () => ({ foreground: "#fff", muted: "#888", dim: "#666", border: "#333", background: "#111", chrome: "#222", hover: "#333", raised: "#444", selected: "#555", ansi1: "red", ansi2: "green", ansi3: "yellow", working: "#0ff", done: "#0f0", blocked: "#f80" }));
     this.setExport("settings", () => ({ font_family: "Test Mono", zoom: 1 }));
-    this.setExport("spaces", () => [{ id: "s1", active: true, tabs: [] }]);
+    this.setExport("spaces", () => host.spaces());
+    this.setExport("machines", () => host.machines());
     this.setExport("run", (name, args) => host.run(name, args));
     this.setExport("openOverlay", (overlay) => host.overlays.push(overlay));
     this.setExport("window", () => ({
-      platform: "macos", titlebar: "native", fullscreen: false, buttons: false,
+      platform: host.platform, titlebar: "native", fullscreen: false, buttons: false,
       ...(legacy ? {} : { visible: host.windowVisible }),
     }));
-    this.setExport("shared", (name) => host.shared.get(name) ?? ["files", "changes"]);
+    this.setExport("shared", (name) => host.shared.get(name) ?? (name === "workspace.panels" ? ["files", "changes"] : undefined));
     this.setExport("nextCommand", () => new Promise((resolve) => { host.commandWaiters.push(resolve); }));
     this.setExport("terminals", () => host.terminals());
     this.setExport("hc", (args) => host.hc(args));
@@ -410,20 +414,18 @@ export async function loadDefault(file, host, { legacy = false } = {}) {
     ["gpui-kit", kitModule()],
     ["gpui-base", baseModule()],
   ]);
-  async function linker(specifier, referencingModule) {
-    if (stubs.has(specifier)) return stubs.get(specifier);
-    const href = new URL(specifier, referencingModule.identifier).href;
-    if (cache.has(href)) return cache.get(href);
-    const source = await readFile(new URL(href), "utf8");
-    const mod = new vm.SourceTextModule(source, { identifier: href });
-    cache.set(href, mod);
-    await mod.link(linker);
-    return mod;
+  // Two modules may import the same one at once, so the cache holds promises.
+  // link() links what the linker returns, so nothing is linked here.
+  function load(href) {
+    if (!cache.has(href)) {
+      cache.set(href, readFile(new URL(href), "utf8")
+        .then((source) => new vm.SourceTextModule(source, { identifier: href })));
+    }
+    return cache.get(href);
   }
-  const identifier = pathToFileURL(file).href;
-  const source = await readFile(file, "utf8");
-  const mod = new vm.SourceTextModule(source, { identifier });
-  cache.set(identifier, mod);
+  const linker = (specifier, referencingModule) =>
+    stubs.get(specifier) ?? load(new URL(specifier, referencingModule.identifier).href);
+  const mod = await load(pathToFileURL(file).href);
   await mod.link(linker);
   await mod.evaluate();
   return mod.namespace.default;

@@ -1,15 +1,24 @@
 # Plan Watch
 
-Keep a terminal in the middle, spaces and agents on the left, and plan
-limits one click away on the right. Open local folders in Finder from
-either list.
+Keep a terminal in the middle, one list of spaces with their agents on
+the left, and plan limits one click away on the right. A closed space
+still shows whether an agent in it needs you. Open local folders in
+Finder from the space list or Files.
 
 ![Plan Watch](preview.png)
 
 ## What you see
 
-- A 268 px sidebar has a 46 px title area, equal space and agent lists,
-  and a 69 px footer. Agents can show measured context usage.
+- A 380 px sidebar has a 46 px title area, the space list and a 69 px
+  footer. A space row is 30 px: arrow, colored initial, name, session
+  count, then the repo or branch when it adds something. Worktree rows are
+  28 px and sit under their repo.
+- An open space has its agents under it, 30 px each: program icon, name,
+  time since the last change and status. A measured context line makes the
+  row 42 px. Sub-agents follow their agent on 26 px rows with tree lines.
+- A closed space shows marks at the right edge: a red "!" for needs you, a
+  dot for done and a spinner for working, each with a count above one.
+  Idle agents add no mark. The tooltip spells out the totals.
 - A 42 px tab strip sits above the active terminal. The terminal has
   8 px around it and a 28 px status strip below. Files, Changes and
   Usage share a hidden 368 px right panel.
@@ -22,8 +31,18 @@ either list.
 ## How it behaves
 
 - Click a space or agent to focus it. Right-click a space for its menu.
-  Working agents spin, blocked agents show Needs you or an exclamation
-  mark, done agents show a dot and idle agents a ring. Pin or sort the list.
+  The arrow opens and closes a space without selecting it. On the first
+  run only the active space is open. Later the saved choice counts.
+- Working agents spin, blocked agents show Needs you, done agents show a
+  dot and idle agents a ring. List pinned agents first, then needs you,
+  done, working and idle, newest first. Pin an agent from its hover button.
+- The header has a button that opens all spaces, or closes them when all
+  are open. Another keeps active spaces first within each machine: needs
+  you, done, working, then the rest. It starts on, in the accent color.
+  Turn it off to drag spaces. A repo moves together with its worktrees.
+- In a narrow row the Finder button goes first, then the branch, then the
+  session count. After that the marks become one, for the most urgent state.
+  Below 160 px the list is a rail of initials with that state on the corner.
 - Scroll over tabs to switch. Follow the selected tab as labels change.
   Use a shell's folder or an agent's live title. Keep custom names.
   Double-click to rename, drag to reorder and click the plus to add a tab.
@@ -40,9 +59,10 @@ either list.
 
 Use a root row with a sidebar column and a work column. Place shipped
 `workspace-chrome` above and below `sidebar-lists` with `footer: true`
-below. Stack `plan-watch-spaces` over `plan-watch-agents`. Use the latter
-with `sortMenu: true` for its popup. Put `plan-watch-tabs` over a row with
-the active tab, shipped `pane` headers and `panel`. End with
+below. Put `plan-watch-tree` between them as one block with the id
+`spaces`. Its model.js holds the order, the marks and the open spaces
+without any Herdr import, so Node can test it. Put `plan-watch-tabs` over
+a row with the active tab, shipped `pane` headers and `panel`. End with
 `workspace-status`. In the `panel-body` stack use `plan-watch-files`,
 shipped `changes` and focusable `plan-watch-usage`. Start on Files.
 
@@ -63,26 +83,61 @@ Chromium session and run macOS `security` to read a Keychain password.
 With `USAGEBAR_ENABLE_GROK_RPC=1`, it can run `grok agent stdio` as a
 billing fallback.
 
+Optionally put `plan-watch-usage/statusline.py` between Claude Code's
+status line and `usagebar statusline`. It takes the JSON on stdin and finds
+the time of the last reply in the transcript. Keep the `rate_limits` of the
+newest reply in a small file per Claude config folder and account, and
+always send those, without windows that have reset since. Print usagebar's
+line, or with `--quiet` nothing, and run usagebar in a detached process.
+Find usagebar the way collect.py does.
+
+Optionally add `plan-watch-usage/claude_bar.py`, a Claude Code status line.
+Line one has model, effort, folder, branch and session name. Line two has a
+ten-step context bar, tokens, the session total with subagents and cost.
+Then one row per provider with what is left, pace and time to reset for 5h
+and 7d, in aligned columns. Turn yellow at 70% used and red at 90%. Read
+Codex and Antigravity from collect.py's cache and pass the JSON to the
+filter, so one command does both.
+
 ## Watch out
 
 - Target macOS. Keep Finder actions off remote rows. Bound Files to
   500 entries per folder, 5,000 overall and 400,000 preview characters.
   Keep the panel between 280 and 900 px.
-- Bundle a real model.js in each consuming mod. Keep layout-visibility.js
+- Bundle a real copy of the usage model.js in each consuming mod. In
+  `plan-watch-tree` it is named usage-model.js. Keep layout-visibility.js
   and match the panel's mod name. Merge the keymap. Preserve unrelated keys.
 - Refresh Usage every 15 seconds while visible and every minute while
   hidden after first use. Poll notifications every 15 seconds. Provider
   tools can use the network. Hide account email unless explicitly enabled.
-- Respect the usagebar provider list and the open-pane filter before
-  invoking either optional CLI. Keep Codex snapshots separate by home.
+- Back up Claude Code's settings before adding a `statusLine`, and never
+  replace one that is there. Call the filter from it instead. Fail without
+  output, and write no files in the mod folder, since Herdr reloads on them.
+- Many sessions call the filter at once. Lock the file only to compare and
+  save, never while usagebar runs, and stop usagebar after five seconds.
+  When two sessions finish in the wrong order, the next redraw corrects it.
+- Never let the status bar wait for a provider. Leave out limits that have
+  reset since the reading, and a row that has none left. Mark readings of
+  30 minutes or more with their age.
+- Respect the usagebar provider list before invoking either optional CLI.
+  In the Usage panel also respect the open-pane filter. The status bar has
+  no list of panes, so there the provider list alone decides. Keep Codex
+  snapshots separate by home.
 - Refresh Codex every three minutes and Antigravity every ten in detached
   processes. Use at least three recent samples for five-hour projections.
   Use average pace for weekly limits. Discard predictions beyond reset.
 
 ## Done when
 
-- Herdr check accepts all five folders. The shortcut works from Files,
+- Closing a space with a blocked agent shows its red mark and session
+  count. With active spaces first on, that space moves to the top.
+- Herdr check accepts all four folders. The shortcut works from Files,
   Changes and the terminal. Repeating it keeps Usage visible.
+- With the status line filter on, an idle Claude session cannot replace
+  newer limits and shows the newest ones itself. A drop after a limit reset
+  still shows.
+- The status bar prints its first two lines with no provider tool installed
+  and nothing at all for broken input.
 - A missing optional CLI leaves usagebar usable. Reset times, warnings
   and free resets appear with matching data. Account email stays hidden
   by default. Scrolling keeps the active tab visible.
