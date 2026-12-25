@@ -77,18 +77,69 @@ export function summarize(model, spaceIds) {
   return { ...count, top: count.blocked ? "blocked" : count.done ? "done" : count.working ? "working" : null };
 }
 
-// The rows with busy spaces on top, inside each machine: needs you, done,
-// working, then the rest. Equals keep their own order. A repo moves together with its worktrees.
-export function activeFirst(rows, model) {
-  const blocks = [];
-  for (const r of rows) {
-    if (r.tree && blocks.length) blocks.at(-1).push(r);
-    else blocks.push([r]);
+// The order while active spaces go first. An agent that starts working or starts
+// needing the user takes its space, and itself inside it, to the top. Nothing else
+// moves anything: a finished one stays until others go above it. Its helpers count
+// as the agent. `saved`: the stored text; `save(text)` stores it.
+const KEEP_ORDER = 500; // closed or disconnected ones remembered, latest first
+
+export class ActiveOrder {
+  constructor(saved, save) {
+    this.save = save;
+    this.agents = new Map(); // address -> { s: "blocked" | "working" | null, at }
+    this.spaces = new Map(); // id -> at
+    this.fresh = true; // nothing stored: busy ones go first, then the latest to change
+    try {
+      const { agents, spaces } = JSON.parse(saved);
+      this.agents = new Map(agents);
+      this.spaces = new Map(spaces);
+      this.fresh = false;
+    } catch {}
+    this.last = Math.max(0, ...this.spaces.values());
   }
-  const machineOf = (b) => b[0].w.machine ?? null;
-  const rank = new Map(blocks.map((b) => [b, RANK[summarize(model, b.map((r) => r.w.id)).top] ?? 0]));
-  return [...new Set(blocks.map(machineOf))].flatMap((m) =>
-    blocks.filter((b) => machineOf(b) === m).sort((x, y) => rank.get(y) - rank.get(x)).flat());
+
+  update(model, now, since = (a) => a.since ?? 0) {
+    const at = Math.max(now, this.last + 1); // later than every earlier move, whatever the clock does
+    let changed = false;
+    for (const [space, list] of model.bySpace) for (const a of list) {
+      const all = [a.status, ...model.subs.get(a.address).map((k) => kidStatus(k.t, model.listed))];
+      const s = all.includes("blocked") ? "blocked" : all.includes("working") ? "working" : null;
+      const old = this.agents.get(a.address);
+      if (old && old.s === s) continue;
+      const moved = s ? at : this.fresh ? since(a) : old?.at ?? 0;
+      this.agents.set(a.address, { s, at: moved });
+      if (this.fresh || s) this.spaces.set(space, Math.max(moved, this.spaces.get(space) ?? 0));
+      this.last = Math.max(this.last, moved);
+      changed = true;
+    }
+    if (!changed) return;
+    this.fresh = false;
+    const latest = (map, of) => new Map([...map].sort((x, y) => of(y[1]) - of(x[1])).slice(0, KEEP_ORDER));
+    if (this.agents.size > KEEP_ORDER * 2) this.agents = latest(this.agents, (v) => v.at);
+    if (this.spaces.size > KEEP_ORDER * 2) this.spaces = latest(this.spaces, (v) => v);
+    this.save(JSON.stringify({ agents: [...this.agents], spaces: [...this.spaces] }));
+  }
+
+  // The agents inside each space: pinned, then the latest to start.
+  sortAgents(model) {
+    const at = (a) => this.agents.get(a.address)?.at ?? 0;
+    for (const list of model.bySpace.values()) list.sort((x, y) =>
+      Number(Boolean(y.pinned)) - Number(Boolean(x.pinned)) || at(y) - at(x) || (x.address < y.address ? -1 : 1));
+  }
+
+  // The spaces, inside each machine. Equals keep their own order. A repo moves
+  // together with its worktrees.
+  sortSpaces(rows) {
+    const blocks = [];
+    for (const r of rows) {
+      if (r.tree && blocks.length) blocks.at(-1).push(r);
+      else blocks.push([r]);
+    }
+    const machineOf = (b) => b[0].w.machine ?? null;
+    const at = new Map(blocks.map((b) => [b, Math.max(...b.map((r) => this.spaces.get(r.w.id) ?? 0))]));
+    return [...new Set(blocks.map(machineOf))].flatMap((m) =>
+      blocks.filter((b) => machineOf(b) === m).sort((x, y) => at.get(y) - at.get(x)).flat());
+  }
 }
 
 export function summaryText({ blocked, done, working }) {

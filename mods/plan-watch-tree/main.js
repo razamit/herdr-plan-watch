@@ -20,11 +20,12 @@ import SpaceOrder from "./order.js";
 import Machines from "./machines.js";
 import { Drag, spaceRow, spaceCell } from "./spaces.js";
 import { agentRows } from "./agents.js";
-import { FoldState, activeFirst, agentOrder, agentsOf, buildModel, leadPanes, summarize } from "./model.js";
+import { ActiveOrder, FoldState, agentOrder, agentsOf, buildModel, leadPanes, summarize } from "./model.js";
 import { expandSidebar, find, narrow, railCell, sidebar } from "./ui.js";
 
 const OPEN_KEY = "spaces.open";
 const SORT_KEY = "spaces.activeFirst"; // "off", else on
+const ORDER_KEY = "spaces.activeOrder"; // when each space and agent last went to the top
 const PALETTE = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
 
 // Context lines are measured only while they can be seen.
@@ -56,6 +57,7 @@ export default class SpaceTree extends View {
     this.machines = new Machines(cx);
     this.drag = new Drag();
     this.fold = new FoldState(localStorage.getItem(OPEN_KEY), (text) => { if (!herdr.checking?.()) localStorage.setItem(OPEN_KEY, text); });
+    this.active = new ActiveOrder(localStorage.getItem(ORDER_KEY), (text) => { if (!herdr.checking?.()) localStorage.setItem(ORDER_KEY, text); });
     this.activeFirst = localStorage.getItem(SORT_KEY) !== "off";
     this.foldedSubs = new Set(); // agents whose sub-agents are hidden
     this.hoveredSpace = null;
@@ -153,7 +155,7 @@ export default class SpaceTree extends View {
     return h_flex().h(31).flex_none().pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
       .when(collapsed, (el) => el.pl(0).pr(0).justify_center())
       .when(!collapsed, (el) => el.child(div().flex_1().child("Spaces")))
-      .when(!collapsed, (el) => el.child(button("active-first", "mods/plan-watch-tree/active-first.svg", this.activeFirst ? "Active spaces first (on). Turn off to drag spaces." : "Active spaces first (off)", (_e, cx) => {
+      .when(!collapsed, (el) => el.child(button("active-first", "mods/plan-watch-tree/active-first.svg", this.activeFirst ? "Latest active first (on). Turn off to drag spaces." : "Latest active first (off)", (_e, cx) => {
         this.activeFirst = !this.activeFirst;
         localStorage.setItem(SORT_KEY, this.activeFirst ? "on" : "off");
         cx.notify();
@@ -176,8 +178,11 @@ export default class SpaceTree extends View {
     this.paneContext?.render(cx, listVisible(side), list, all);
     this.fold.start(sp.find((s) => s.active)?.id);
     this.model = buildModel(list, all, (a) => this.since(a));
+    // Kept up while off too, so turning it on shows the right order.
+    this.active.update(this.model, now, (a) => this.since(a));
+    if (this.activeFirst) this.active.sortAgents(this.model);
     const listed = this.order.rows(sp, ps, this.model);
-    const rows = this.activeFirst ? activeFirst(listed, this.model) : listed;
+    const rows = this.activeFirst ? this.active.sortSpaces(listed) : listed;
     this.drag.enabled = !this.activeFirst;
     setAgentOrder(agentOrder(this.model, rows.map((r) => r.w.id)));
 
