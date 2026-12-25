@@ -34,12 +34,15 @@ Finder from the space list or Files.
   The arrow opens and closes a space without selecting it. On the first
   run only the active space is open. Later the saved choice counts.
 - Working agents spin, blocked agents show Needs you, done agents show a
-  dot and idle agents a ring. List pinned agents first, then needs you,
-  done, working and idle, newest first. Pin an agent from its hover button.
+  dot and idle agents a ring. By state, list pinned agents first, then needs
+  you, done, working and idle, newest first. Pin an agent from its hover button.
 - The header has a button that opens all spaces, or closes them when all
-  are open. Another keeps active spaces first within each machine: needs
-  you, done, working, then the rest. It starts on, in the accent color.
-  Turn it off to drag spaces. A repo moves together with its worktrees.
+  are open. Another sorts by activity within each machine: a space goes to
+  the top when an agent in it starts working or needs you, and stays there
+  until another one goes above it. Finishing moves nothing. Agents inside a
+  space follow the same rule, pinned ones first. The order is saved. The
+  button starts on, in the accent color. Turn it off to drag spaces and
+  list agents by state. A repo moves together with its worktrees.
 - In a narrow row the Finder button goes first, then the branch, then the
   session count. After that the marks become one, for the most urgent state.
   Below 160 px the list is a rail of initials with that state on the corner.
@@ -130,7 +133,8 @@ filter, so one command does both.
 ## Done when
 
 - Closing a space with a blocked agent shows its red mark and session
-  count. With active spaces first on, that space moves to the top.
+  count. With sorting by activity on, that space moves to the top
+  when the agent becomes blocked, and stays there after it is done.
 - Herdr check accepts all four folders. The shortcut works from Files,
   Changes and the terminal. Repeating it keeps Usage visible.
 - With the status line filter on, an idle Claude session cannot replace
