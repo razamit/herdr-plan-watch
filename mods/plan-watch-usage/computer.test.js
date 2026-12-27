@@ -116,7 +116,7 @@ test("a failed reading says so, keeps the count, and the next good one clears it
   const view = await boot();
   readings()[0].settle({ code: 1, stdout: "secret", stderr: "secret" });
   await flush();
-  assert.deepEqual(block(view).filter((s) => s !== "This computer"), ["2 open", "2 working", "Could not read memory and CPU", " · again in 15s"]);
+  assert.deepEqual(block(view).filter((s) => s !== "This computer"), ["Memory and CPU", "2 open", "2 working", "Could not read memory and CPU", " · again in 15s"]);
   await host.advance(VISIBLE_MS);
   readings()[1].settle(printed({ t1: 1, t2: 1 }));
   await flush();
@@ -138,7 +138,7 @@ test("without sessions nothing is read, and the panel's own empty state stays", 
   const view = await boot();
   await host.advance(VISIBLE_MS);
   assert.equal(readings().length, 0);
-  assert.deepEqual(block(view), ["This computer", "0 open", "No agent sessions open"]);
+  assert.deepEqual(block(view), ["Memory and CPU", "This computer", "0 open", "No agent sessions open"]);
   host.pending("collect")[0].settle(jsonResult({ version: 1, providers: [], apiUsage: [], emptyMessage: "(no agent panes open)" }));
   await flush();
   assert.ok(texts(view.render(host.cx)).includes("No agent panes open"));
@@ -358,4 +358,85 @@ test("a machine with a named Herdr session is read again once hc has told the na
   const said = block(view).join(" ");
   assert.ok(said.includes("~3.0 GB") && !said.includes("~99 GB"), said);
   assert.equal(readings("box").length, 2);
+});
+
+// The closed row, and what was read on each machine: name -> GB of its one session.
+async function closed(sizes, others = {}) {
+  connect({ ...Object.fromEntries(Object.keys(sizes).filter((name) => name !== "here").map((name) => [name, "connected"])), ...others });
+  open(Object.keys(sizes).map((name) => (name === "here" ? "t1" : `${name}/t1`)));
+  const view = await boot();
+  for (const [name, gb] of Object.entries(sizes)) {
+    const [call] = readings(name === "here" ? null : name);
+    if (gb === "fails") fails(call);
+    else if (gb !== null) call.settle(printed({ t1: gb }));
+  }
+  await flush();
+  node(view.render(host.cx), "fold-memory").attrs.on_click({}, host.cx);
+  return view;
+}
+const colors = (el, found = []) => {
+  if (el?.elements?.length === 1 && typeof el.elements[0] === "string") found.push([el.elements[0], el.attrs.text_color]);
+  for (const child of el?.elements ?? []) colors(child, found);
+  return found;
+};
+const color = (view, text) => new Map(colors(node(view.render(host.cx), "computer"))).get(text);
+const resize = (view, width, height = 860) => view.render(host.cx).attrs.on_size_change({ width, height }, host.cx);
+
+test("closed, one or two machines each say their count and memory, in Full and Compact, and readings go on", async () => {
+  assert.deepEqual(block(await closed({ here: 1 })), ["Memory and CPU", "1 open", "~1.0 GB"]);
+  host.reset();
+  host.layout = layoutWith({ active: "usage" });
+  const view = await closed({ here: 33, a: 2 });
+  for (const compact of [false, true]) {
+    view.setCompact(compact, host.cx);
+    assert.deepEqual(block(view), ["Memory and CPU", "1 open", "~33 GB", "1 open", "~2.0 GB"]);
+  }
+  assert.deepEqual([color(view, "~33 GB"), color(view, "~2.0 GB")], ["yellow", "green"]);
+  await host.advance(VISIBLE_MS);
+  assert.equal(readings("a").length, 2);
+  readings("a")[1].settle(printed({ t1: 3 }));
+  await flush();
+  assert.ok(block(view).includes("~3.0 GB"));
+  const again = await boot();
+  assert.ok(!block(again).includes("Heaviest sessions"), "still closed after a restart");
+  node(again.render(host.cx), "fold-memory").attrs.on_click({}, host.cx);
+  assert.ok(texts(node((await boot()).render(host.cx), "computer")).some((text) => text.startsWith("Heaviest")));
+});
+
+test("closed, a machine that is away, loads, failed or has no session says so", async () => {
+  const said = async (...args) => { host.reset(); host.layout = layoutWith({ active: "usage" }); return block(await closed(...args)); };
+  assert.deepEqual(await said({ here: 1 }, { a: "unreachable" }), ["Memory and CPU", "1 open", "~1.0 GB", "Not connected"]);
+  assert.deepEqual(await said({ here: 1, a: null }), ["Memory and CPU", "1 open", "~1.0 GB", "1 open", "…"]);
+  assert.deepEqual(await said({ here: 1 }, { a: "connected" }), ["Memory and CPU", "1 open", "~1.0 GB", "0 open"]);
+  assert.deepEqual(await said({ here: "fails" }), ["Memory and CPU", "1 open", "Could not read"]);
+});
+
+test("closed, four machines: the heaviest one's name, all that are open, and what the total lacks", async () => {
+  const view = await closed({ here: 11, a: 19, b: 2 }, { c: "unreachable" });
+  assert.deepEqual(block(view), ["Memory and CPU", "1 off", "a", "3 open", "~32 GB"]);
+  assert.deepEqual([color(view, "a"), color(view, "~32 GB")], ["yellow", "yellow"]);
+  const said = async (sizes) => { host.reset(); host.layout = layoutWith({ active: "usage" }); return block(await closed(sizes)); };
+  assert.deepEqual(await said({ here: 1, a: 2, b: 3, c: 4 }), ["Memory and CPU", "4 open", "~10 GB"]);
+  assert.deepEqual(await said({ here: 1, a: 2, b: "fails", c: null }), ["Memory and CPU", "2 not read", "4 open", "~3.0 GB"]);
+  assert.deepEqual(await said({ here: 1, a: 2, b: 3, c: null }), ["Memory and CPU", "1 loading", "4 open", "~6.0 GB"]);
+  assert.deepEqual(await said({ here: null, a: null, b: null }), ["Memory and CPU", "3 open", "…"]);
+  assert.deepEqual(await said({ here: "fails", a: "fails", b: "fails" }), ["Memory and CPU", "3 not read", "3 open"]);
+});
+
+test("a narrow panel gives the total of two machines, and drops the name before the rest", async () => {
+  const view = await closed({ here: 11, a: 2 });
+  resize(view, 280);
+  assert.deepEqual(block(view), ["Memory and CPU", "2 open", "~13 GB"]);
+  assert.equal(color(view, "~13 GB"), "yellow");
+});
+
+test("a panel too low for the open block has its closed row, which is no button", async () => {
+  const view = await boot();
+  resize(view, 368, 240);
+  assert.deepEqual(block(view), ["Memory and CPU", "2 open", "…"]);
+  assert.equal(node(view.render(host.cx), "fold-memory").attrs.on_click, undefined);
+  resize(view, 368, 224);
+  assert.ok(!node(view.render(host.cx), "computer"));
+  resize(view, 368, 300);
+  assert.ok(block(view).includes("This computer"), "it opens by itself when there is room");
 });

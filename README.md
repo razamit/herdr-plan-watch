@@ -26,6 +26,10 @@ the program that holds most of it. Click a session to go to it. Its space
 is shown when the title alone does not tell sessions apart. With another
 machine added, each connected machine's row in the sidebar has its count too.
 
+Click a provider's title row in the Full view, or the memory and CPU title
+in either view, to close that part. Its key figures stay on one row, and
+Usage remembers what you closed.
+
 A session includes all it started, also a server that kept running after
 its shell ended. Such a program counts until its session closes. The
 figures are estimates, since memory that programs share is counted in each.

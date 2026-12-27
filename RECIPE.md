@@ -41,6 +41,13 @@ Finder from the space list or Files.
   reset time per window. Remaining capacity is green, yellow or red.
   Print a projected run-out time in red and free resets in green.
   Dim stale readings. Compact puts each account on one row.
+- Each provider in Full, and the memory and CPU block in both views, opens and
+  closes from its title row, with an arrow at the right. A closed provider
+  shows its name, a mark when an account runs out early or needs a login, and
+  small bars for the account closest to its limit. The closed block shows each
+  machine's open count and memory. With three or more, or two that do not fit,
+  it shows the totals and how many are off or not read, and names a machine
+  that has a heavy session in yellow.
 
 ## How it behaves
 
@@ -70,7 +77,8 @@ Finder from the space list or Files.
 - Panel buttons toggle the selected view. Remember it per space.
   Ctrl+Shift+U opens Usage and leaves it open on repeat. Switch between
   Open panes and All, or Full and Compact. Press R there to refresh.
-  Clicking a limit notification opens Usage.
+  Clicking a limit notification opens Usage. Everything in it starts open;
+  save which parts are closed, by provider and not by position.
 - Count live terminals that run an agent, with a pane or without one. Leave
   out plain shells. Each machine says for itself when it has no session open,
   is not connected, is being read for the first time or could not be read.
@@ -78,7 +86,7 @@ Finder from the space list or Files.
 - Below 320 px the block drops the word "working" and the sessions' CPU, and
   below 360 px the one-line machines drop their bars. In a low panel the
   limits come first: the sessions go, then each machine gets one line, then
-  the whole block goes.
+  only the closed row is left, without an arrow, and at last it goes too.
 - Hover a local space or Files row for its open button. Open folders
   in Finder, reveal app bundles and open files in their default apps.
   The Files header opens the current folder. Clicking a row expands

@@ -5,6 +5,8 @@ import * as herdr from "herdr";
 import { exec, home, appHome, readTextFile, watchFolder, agents, panes, layout, props as viewProps, theme, settings } from "herdr";
 import { usageVisible } from "./layout-visibility.js";
 import Computer from "./computer.js";
+import { Folds, providerKey, apiKey } from "./fold.js";
+import { titleRow, closedProviderParts, closedApiParts, windowFigure } from "./titles.js";
 import {
   hostIconSpec, bandColors, fillWidth, windowTagWidth, quotaWindowRows, openPanes, groupAccounts, groupName, accountTitle, hint, percentWord,
   shareLine, accountShareLines, apiWindowParts, apiModelsText, noDataText, metaText, calloutParts, compactName, compactPlaceholder,
@@ -30,6 +32,7 @@ export default class AgentUsage extends View {
     this.report = null; this.error = null; this.busy = false; this.updatedAt = null;
     this.all = localStorage.getItem("filter") === "all";
     this.compact = localStorage.getItem("view") === "compact";
+    this.folds = new Folds(localStorage);
     this.watching = new Set(); this.watchedFiles = new Map(); this.fingerprints = new Map();
     this.lastWatchRefresh = 0; this.watchTrailing = false; this.watchDeadline = 0;
     this.generation = 0; this.rerun = false; this.tick = 0;
@@ -204,7 +207,7 @@ export default class AgentUsage extends View {
     const hasRows = count > 0 || api.length > 0;
     // Only a recognized quota-policy note, and only when PAYG is all that is shown.
     const quotaTitle = count === 0 && api.length > 0 ? quotaPolicyTitle(this.report) : "";
-    const machines = this.computer.render(cx, t, this.size);
+    const machines = this.computer.render(cx, t, this.size, this.folds);
     return v_flex().id("plan-watch-usage").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
@@ -252,19 +255,28 @@ export default class AgentUsage extends View {
     return f.tint ? svg(f.icon).size(size).flex_none().text_color(t.foreground) : image(f.icon).size(size).flex_none();
   }
 
+  // A part of Full that opens and closes: its title row, then its rows while it is open.
+  fold(id, key, index, t, title, closed, rows) {
+    const open = this.folds.open(key);
+    return v_flex().id(id).px(6).pt(6).pb(open ? 10 : 6).when(index > 0, (el) => el.border_t(1).border_color(t.border))
+      .child(titleRow(t, { id: `fold-${key}`, open, toggle: (cx) => this.folds.toggle(key, cx), gap: open ? 9 : 8 }, open ? title() : closed()))
+      .when(open, (el) => el.child(v_flex().px(8).children(rows())));
+  }
+
   group(g, index, t, now) {
     const first = g.members[0] ?? {}, grouped = g.members.length > 1;
     const name = groupName(g);
-    const heading = h_flex().h(34).gap(9).items_center()
-      .child(this.icon(g.family, t))
-      .child(div().font_semibold().child(name))
-      .when(!grouped && Boolean(first.planType), (el) => el.child(div().text_color(t.muted).child(`· ${first.planType}`)))
-      .child(div().flex_1())
-      .child(div().text_size(grouped ? 12 : 11).text_color(t.dim).max_w(240).truncate()
-        .child(grouped ? `${g.members.length} accounts` : hint(first, home(), this.report?.providers)));
-    return v_flex().id(`group-${index}`).px(14).pt(6).pb(10).when(index > 0, (el) => el.border_t(1).border_color(t.border))
-      .child(heading)
-      .children(g.members.map((p) => this.account(p, grouped, t, now)));
+    const heading = () => [
+      this.icon(g.family, t),
+      div().flex_none().whitespace_nowrap().font_semibold().text_color(t.foreground).child(name),
+      ...(!grouped && first.planType ? [div().flex_none().whitespace_nowrap().text_color(t.muted).child(`· ${first.planType}`)] : []),
+      div().flex_1(),
+      div().min_w(0).text_size(grouped ? 12 : 11).text_color(t.dim).max_w(240).truncate()
+        .child(grouped ? `${g.members.length} accounts` : hint(first, home(), this.report?.providers)),
+    ];
+    return this.fold(`group-${index}`, providerKey(g), index, t, heading,
+      () => closedProviderParts(t, this.icon(g.family, t), g, this.report, this.size.width),
+      () => g.members.map((p) => this.account(p, grouped, t, now)));
   }
 
   account(p, grouped, t, now) {
@@ -359,12 +371,10 @@ export default class AgentUsage extends View {
     }
     const share = shareLine(a, this.paths.showPaneShare);
     if (share) rows.push(this.shareRow(share, t));
-    return v_flex().id(`api-${a.backendId ?? index}`).px(14).pt(6).pb(10)
-      .when(index > 0, (el) => el.border_t(1).border_color(t.border))
-      .child(h_flex().h(34).gap(9).items_center()
-        .child(this.icon(a.family, t))
-        .child(div().font_semibold().child(a.label ?? "")))
-      .children(rows.map((row) => v_flex().pl(25).child(row)));
+    return this.fold(`api-${a.backendId ?? index}`, apiKey(a), index, t,
+      () => [this.icon(a.family, t), div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(a.label ?? "")],
+      () => closedApiParts(t, this.icon(a.family, t), a),
+      () => rows.map((row) => v_flex().pl(25).child(row)));
   }
 
   // Name on its own row. Every reported window follows in a wrapping row so a
@@ -387,18 +397,13 @@ export default class AgentUsage extends View {
   }
 
   compactRow(p, g, t) {
-    const bands = bandColors(t);
     const name = compactName(p, g);
-    const mono = monoFont();
     const scoped = p.windows.some((w) => w.scope);
     const row = scoped ? h_flex().flex_wrap().py(4) : h_flex().h(30);
     return row.px(14).gap(8).items_center().when(p.status === "stale", (el) => el.opacity(0.45))
       .child(this.icon(g.family, t))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(name))
-      .children(p.windows.map((w) => h_flex().gap(4).items_center().flex_none()
-        .child(div().font_family(mono).text_size(11.5).text_color(t.dim).child(w.tag))
-        .child(div().w(18).h(6).rounded(3).bg(bands[w.band] + "26").child(div().h_full().rounded(3).bg(bands[w.band]).w(fillWidth(w))))
-        .child(div().w(34).text_right().text_size(12).text_color(bands[w.band]).child(`${w.displayPercent}%`))))
+      .children(p.windows.map((w) => windowFigure(t, w)))
       .when(p.windows.some((w) => w.runOut?.text), (el) => el.child(div().text_size(12).text_color(t.ansi1).child("⚠")))
       .when(!p.windows.length, (el) => el.child(div().text_size(11.5).text_color(t.dim)
         .child(compactPlaceholder(p))));

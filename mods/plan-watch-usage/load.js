@@ -167,17 +167,19 @@ export function machineState(connected, open, failed, load) {
 // leave the limits less than 160, then what would leave them less than 110: two lines for
 // a machine become one, and at last the whole block goes.
 // `lines`: one line for each machine. `bars`: whether those lines have room for bars.
-// `roomy`: whether two lines have room for all their words.
+// `roomy`: whether two lines have room for all their words. `row`: whether the title row
+// alone fits, which is all there is of the closed block.
 const REST = 84; // the panel's header, footer and borders
-const SESSIONS = 100;
+const SESSIONS = 94; // their heading, three rows and padding, less the padding below without them
 export function blockFit(width, height, machines) {
-  const top = 7; // the block's border and padding
-  const two = top + machines * 42 + (machines - 1) * 4, one = top + 16 + machines * 22;
+  const top = 33; // the block's border, title row and padding
+  const two = top + machines * 42 + (machines - 1) * 4, one = top + machines * 22;
   const left = (block) => height - REST - block;
   const usual = machines > 2 ? one : two;
   const lines = machines > 2 || (machines > 1 && left(two) < 110);
   return {
     roomy: width >= 320, bars: width >= 360, lines,
     block: left(lines ? one : two) >= 110, sessions: left(usual + SESSIONS) >= 160,
+    row: left(31) >= 110,
   };
 }

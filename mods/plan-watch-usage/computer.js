@@ -7,6 +7,8 @@ import { run, spaces, panes, terminals, settings } from "herdr";
 import { workingCount, openText, workingText, sessionNames } from "./sessions.js";
 import { rowSpaces, machineState, heaviest, blockFit, memoryText, memoryOfText, cpuText, totalCpuText } from "./load.js";
 import { bandColors } from "./model.js";
+import { MEMORY } from "./fold.js";
+import { titleRow, arrow, memoryTitle, closedMachinesParts } from "./titles.js";
 import Readings from "./readings.js";
 
 const percent = (share) => `${Math.round(share * 1000) / 10}%`;
@@ -20,27 +22,33 @@ export default class Computer {
 
   read(cx) { this.readings.read(cx); }
 
-  // null when the panel is too low for it.
-  render(cx, t, size) {
+  // null when the panel is too low for it. Too low for the open block only, its closed row
+  // stands in and is no button.
+  render(cx, t, size, folds) {
     this.readings.catchUp(cx);
     const machines = this.readings.machines().map((m) => ({ ...m, state: machineState(m.connected, m.open.length, m.failed, m.load) }));
     const fit = blockFit(size.width, size.height, machines.length);
-    if (!fit.block) return null;
+    if (!fit.row) return null;
+    const open = fit.block && folds.open(MEMORY);
+    const row = { id: "fold-memory", open, toggle: fit.block ? (cx) => folds.toggle(MEMORY, cx) : null, height: 22 };
+    const box = () => v_flex().id("computer").flex_none().pt(4).border_t(1).border_color(t.border).bg(t.background);
+    if (!open) return box().pb(4).child(v_flex().px(6).child(titleRow(t, row, closedMachinesParts(t, machines, size.width, (m, px) => this.icon(t, m, px)))));
     const top = heaviest(machines.filter((m) => m.state === "ready").map((m) => m.load));
     const waiting = !top.length && machines.some((m) => m.state === "loading");
     const list = fit.sessions && (top.length > 0 || waiting);
-    return v_flex().id("computer").flex_none().pt(6).border_t(1).border_color(t.border).bg(t.background)
+    return box()
       .when(!list, (el) => el.pb(6))
+      .child(v_flex().flex_none().px(6).child(titleRow(t, { ...row, arrow: !fit.lines }, [memoryTitle(t), ...(fit.lines ? this.columns(t, fit) : [])])))
       .child(fit.lines
-        ? v_flex().flex_none().px(14).child(this.columns(t, fit)).children(machines.map((m) => this.line(t, m, fit)))
+        ? v_flex().flex_none().px(14).children(machines.map((m) => this.line(t, m, fit)))
         : v_flex().flex_none().gap(4).children(machines.map((m) => this.machine(t, m, fit))))
       .when(list, (el) => el.child(v_flex().flex_none().px(6).pt(4).pb(6)
         .child(h_flex().h(18).px(8).items_center().text_size(11).text_color(t.dim).child(waiting ? "Heaviest sessions · Loading…" : "Heaviest sessions"))
         .children(waiting ? [120, 92, 106].map((width) => this.placeholder(t, width)) : this.sessions(t, machines, top, fit))));
   }
 
-  icon(t, m) {
-    return svg(`mods/workspace-chrome/${m.name === null ? "monitor" : "server"}.svg`).size(16).flex_none().text_color(m.connected ? t.muted : t.dim);
+  icon(t, m, size = 16) {
+    return svg(`mods/workspace-chrome/${m.name === null ? "monitor" : "server"}.svg`).size(size).flex_none().text_color(m.connected ? t.muted : t.dim);
   }
 
   name(t, m) {
@@ -80,10 +88,15 @@ export default class Computer {
       });
   }
 
+  // The column names, in the title row. The arrow shares the last column, which without
+  // bars is too narrow for both, so the names move a little to the left.
   columns(t, fit) {
-    const column = (text, width) => div().w(fit.bars ? width : width - 47).flex_none().when(!fit.bars, (el) => el.text_right()).child(text);
-    return h_flex().h(16).flex_none().gap(8).items_center().text_size(11).text_color(t.dim)
-      .child(div().flex_1()).child(column("RAM", 94)).child(column("CPU", fit.bars ? 64 : 73));
+    const { bars } = fit;
+    const column = (width) => h_flex().w(width).flex_none().items_center().text_size(11);
+    return [
+      column(bars ? 94 : 37).when(!bars, (el) => el.justify_end()).child(div().text_color(t.dim).child("RAM")),
+      column(bars ? 64 : 36).justify_between().child(div().text_color(t.dim).child("CPU")).child(arrow(true)),
+    ];
   }
 
   // The same in one line, for three machines and more. A long figure, such as 100%, widens

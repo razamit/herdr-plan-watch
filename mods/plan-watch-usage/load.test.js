@@ -111,16 +111,17 @@ test("the figures as text", () => {
 
 test("a narrow panel drops words, then bars, and three machines have a line each", () => {
   const fit = (width, height, machines) => blockFit(width, height, machines);
-  assert.deepEqual(fit(368, 860, 2), { roomy: true, bars: true, lines: false, block: true, sessions: true });
-  assert.deepEqual(fit(280, 860, 4), { roomy: false, bars: false, lines: true, block: true, sessions: true });
+  assert.deepEqual(fit(368, 860, 2), { roomy: true, bars: true, lines: false, block: true, sessions: true, row: true });
+  assert.deepEqual(fit(280, 860, 4), { roomy: false, bars: false, lines: true, block: true, sessions: true, row: true });
   assert.deepEqual([1, 2, 3, 4].map((n) => fit(368, 860, n).lines), [false, false, true, true]);
 });
 
 test("a low panel drops the sessions, then the second lines, then the block", () => {
   const at = (height, machines) => { const { sessions, lines, block } = blockFit(368, height, machines); return [sessions, lines, block]; };
-  assert.deepEqual([439, 438, 289, 288, 261, 260].map((height) => at(height, 2)),
+  assert.deepEqual([459, 458, 315, 314, 271, 270].map((height) => at(height, 2)),
     [[true, false, true], [false, false, true], [false, false, true], [false, true, true], [false, true, true], [false, true, false]]);
-  assert.deepEqual([393, 392, 243, 242].map((height) => at(height, 1)), [[true, false, true], [false, false, true], [false, false, true], [false, false, false]]);
+  assert.deepEqual([413, 412, 269, 268].map((height) => at(height, 1)), [[true, false, true], [false, false, true], [false, false, true], [false, false, false]]);
+  assert.deepEqual([268, 225, 224].map((height) => blockFit(368, height, 1).row), [true, true, false], "its closed row outlasts it");
 });
 
 test("Linux: Herdr's core under the user's systemd leaves other programs of that systemd to the second look", () => {
