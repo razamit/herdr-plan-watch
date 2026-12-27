@@ -336,7 +336,7 @@ test("a closed space shows its marks and session count; opening it swaps the mar
   assert.equal(node(tree, "count-s2").attrs.tooltip, "4 sessions");
   assert.equal(node(tree, "count-s1").attrs.tooltip, "1 session");
   for (const id of ["count-s3", "marks-s3", "space-fold-s3"]) assert.equal(node(tree, id), undefined);
-  assert.deepEqual(host.agentOrder, ["t1", "t2", "t3", "t4", "t5"], "closed spaces keep their place in the order");
+  assert.deepEqual(host.agentOrder, ["t2", "t3", "t4", "t5", "t1"], "closed spaces keep their place in the order, the one that needs you first");
 
   click(tree, "space-fold-s2");
   tree = render(view);
@@ -386,7 +386,7 @@ test("without agents the sorting toggle still shows and brings dragging back", a
   assert.equal(view.drag.enabled, true);
 });
 
-test("the latest space to start goes first and stays, until the toggle is turned off, which also brings dragging back", async () => {
+test("needs you goes first, then working, the latest to start on top, until the toggle is turned off, which also brings dragging back", async () => {
   twoSpaces();
   const view = await boot();
   const order = () => {
@@ -402,11 +402,16 @@ test("the latest space to start goes first and stays, until the toggle is turned
   now("idle", "working");
   assert.deepEqual(order(), ["s2", "s1", "s3"]);
   now("idle", "done");
-  assert.deepEqual(order(), ["s2", "s1", "s3"], "finishing moves nothing");
+  assert.deepEqual(order(), ["s2", "s1", "s3"], "finishing by itself moves nothing");
   now("working", "done");
   assert.deepEqual(order(), ["s1", "s2", "s3"]);
+  now("working", "blocked");
+  assert.deepEqual(order(), ["s2", "s1", "s3"]);
+  now("working", "idle");
+  assert.deepEqual(order(), ["s1", "s2", "s3"], "a quiet one goes below");
   now("idle", "blocked");
   assert.deepEqual(order(), ["s2", "s1", "s3"]);
+  assert.equal(node(render(view), "active-first").attrs.tooltip, "Needs you first, then working (on). Turn off to drag spaces.");
   assert.equal(view.drag.enabled, false);
   click(render(view), "active-first");
   assert.deepEqual(order(), ["s1", "s2", "s3"]);

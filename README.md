@@ -12,10 +12,11 @@ number when there is more than one. The number after the name is how
 many agent sessions it has.
 
 Two buttons above the list act on all of it. One opens or closes every
-space. The other sorts by activity: a space goes to the top when an agent
-in it starts working or needs you, and stays there until another one goes
-above it. Finishing moves nothing. It is on at first. Turn it off to keep
-your own order and drag spaces around.
+space. The other sorts by activity: spaces that need you come first, then
+the ones that are working or done but not looked at yet, then the quiet
+ones. In each group the latest to start is on top. Finishing by itself
+moves nothing. A finished space drops once you look at it. Sorting is on at
+first. Turn it off to keep your own order and drag spaces around.
 
 Hover over a space or folder to open it in Finder. The button beside a
 file opens it in its default app. The tab strip follows the active tab.

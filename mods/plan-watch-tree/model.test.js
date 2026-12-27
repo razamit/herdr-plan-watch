@@ -125,7 +125,7 @@ test("session count gives way after the git tail and before the marks merge", ()
   assert.equal(m.fit(300, null, 0).count, false);
 });
 
-test("active order: only starting to work or needing you moves a space, and it stays there", () => {
+test("active order: needs you, then working or done, then quiet, the latest to start first", () => {
   const rows = ["a", "b", "c", "d"].map((id) => ({ w: { id }, tree: false }));
   let saved = null;
   let order = new m.ActiveOrder(null, (text) => (saved = text));
@@ -133,24 +133,44 @@ test("active order: only starting to work or needing you moves a space, and it s
   const see = (state, kids = []) => {
     const model = m.buildModel(Object.entries(state).map(([id, s]) => A(`t-${id}`, id, s)), kids);
     order.update(model, now += 1000);
-    return order.sortSpaces(rows).map((r) => r.w.id).join("");
+    return order.sortSpaces(rows, model).map((r) => r.w.id).join("");
   };
   assert.equal(see({ a: "idle", b: "idle", c: "working", d: "idle" }), "cabd");
-  assert.equal(see({ a: "idle", b: "idle", c: "done", d: "idle" }), "cabd", "finishing moves nothing");
+  assert.equal(see({ a: "idle", b: "idle", c: "done", d: "idle" }), "cabd", "finishing by itself moves nothing");
   assert.equal(see({ a: "idle", b: "working", c: "done", d: "idle" }), "bcad", "starting pushes the others down");
   assert.equal(see({ a: "idle", b: "working", c: "idle", d: "blocked" }), "dbca");
-  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }), "dbca", "looking and finishing move nothing");
-  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }, [K("h", "t-a", "working")]), "adbc", "a helper counts as its agent");
+  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }), "bdca", "a quiet one drops, a finished one stays up");
+  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }, [K("h", "t-a", "working")]), "abdc", "a helper counts as its agent");
   const text = saved;
-  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }, [K("h", "t-a", "working"), K("h2", "t-a", "working")]), "adbc");
+  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }, [K("h", "t-a", "working"), K("h2", "t-a", "working")]), "abdc");
   assert.equal(saved, text, "nothing new, nothing stored");
   order = new m.ActiveOrder(saved, () => {});
   assert.equal(see({}), "adbc", "kept over a restart, before the agents are back");
-  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }), "adbc");
-  assert.equal(see({ a: "idle", b: "done", c: "working", d: "idle" }), "cadb");
+  assert.equal(see({ a: "idle", b: "done", c: "idle", d: "idle" }), "badc");
+  assert.equal(see({ a: "idle", b: "done", c: "working", d: "idle" }), "cbad");
   now = 0;
   assert.equal(see({ a: "idle", b: "working", c: "working", d: "idle" }), "bcad", "a clock set back changes nothing");
   assert.equal(new m.ActiveOrder("{oops", () => {}).fresh, true);
+});
+
+test("active order: spaces that woke for a moment don't stay above the ones still working", () => {
+  const brief = ["b1", "b2", "b3", "b4", "b5", "b6"];
+  const rows = [...brief, "w1", "w2", "n1", "n2"].map((id) => ({ w: { id }, tree: false }));
+  const order = new m.ActiveOrder(null, () => {});
+  let model;
+  const see = (now, busy, others) => {
+    const status = { w1: "working", w2: "working", n1: "idle", n2: "idle", ...others };
+    for (const id of brief) status[id] = busy;
+    model = m.buildModel(Object.entries(status).map(([id, s]) => A(`t-${id}`, id, s)), []);
+    order.update(model, now);
+    return order.sortSpaces(rows, model).map((r) => r.w.id);
+  };
+  see(1000, "idle", {});
+  see(9000, "working", { n1: "blocked", n2: "blocked" });
+  const stamps = [...order.spaces];
+  assert.deepEqual(see(10000, "done", { n1: "blocked", n2: "blocked" }), ["n1", "n2", ...brief, "w1", "w2"]);
+  assert.deepEqual(see(11000, "idle", { n1: "blocked", n2: "blocked" }), ["n1", "n2", "w1", "w2", ...brief]);
+  assert.deepEqual([...order.spaces], stamps, "finishing and looking leave the stamps alone");
 });
 
 test("active order: agents inside a space, pinned on top", () => {
@@ -166,16 +186,23 @@ test("active order: agents inside a space, pinned on top", () => {
   assert.equal(see("idle", "working", "idle"), "pyxz");
   assert.equal(see("idle", "idle", "working"), "pzyx");
   assert.equal(see("idle", "idle", "done"), "pzyx");
+  assert.equal(see("idle", "idle", "blocked"), "pzyx");
+  assert.equal(see("working", "idle", "blocked"), "pzxy", "needing you goes above a later start");
+  assert.equal(see("working", "idle", "idle"), "pxzy");
 });
 
 test("active order: per machine, worktrees stay with their repo", () => {
   const R = (id, tree = false, machine = null) => ({ w: { id, machine }, tree });
   const rows = [R("a"), R("b"), R("c"), R("c1", true), R("d"), R("v/x", false, "v"), R("v/y", false, "v")];
   const order = new m.ActiveOrder(null, () => {});
-  const ids = () => order.sortSpaces(rows).map((r) => r.w.id);
+  let model = m.buildModel([], []);
+  const see = (agents, now) => order.update(model = m.buildModel(agents, []), now);
+  const ids = () => order.sortSpaces(rows, model).map((r) => r.w.id);
   assert.deepEqual(ids(), rows.map((r) => r.w.id));
-  order.update(m.buildModel([A("1", "b", "working"), A("2", "v/y", "working"), A("3", "c1", "idle")], []), 1000);
-  order.update(m.buildModel([A("1", "b", "working"), A("2", "v/y", "idle"), A("3", "c1", "blocked")], []), 2000);
+  see([A("1", "b", "working"), A("2", "v/y", "working"), A("3", "c1", "idle")], 1000);
+  see([A("1", "b", "working"), A("2", "v/y", "idle"), A("3", "c1", "blocked")], 2000);
   assert.deepEqual(ids(), ["c", "c1", "b", "a", "d", "v/y", "v/x"]);
-  assert.deepEqual(order.sortSpaces([]), []);
+  see([A("1", "b", "idle"), A("2", "v/y", "idle"), A("3", "c1", "blocked"), A("4", "a", "working")], 3000);
+  assert.deepEqual(ids(), ["c", "c1", "a", "b", "d", "v/y", "v/x"], "a repo goes by its most urgent row");
+  assert.deepEqual(order.sortSpaces([], model), []);
 });

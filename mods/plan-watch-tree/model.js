@@ -66,8 +66,10 @@ export function buildModel(agents, terminals, since = (a) => a.since ?? 0) {
 export const agentsOf = (model, space) => model.bySpace.get(space) ?? [];
 
 // What happens inside these spaces, each terminal counted once.
-export function summarize(model, spaceIds) {
-  const roots = spaceIds.flatMap((id) => agentsOf(model, id));
+export const summarize = (model, spaceIds) => tally(model, spaceIds.flatMap((id) => agentsOf(model, id)));
+
+// The same for these agents and their helpers.
+function tally(model, roots) {
   const status = new Map(roots.map((a) => [a.address, a.status]));
   for (const a of roots) for (const { t: k } of model.subs.get(a.address)) {
     if (!status.has(k.address)) status.set(k.address, kidNews(k, model.listed));
@@ -77,10 +79,15 @@ export function summarize(model, spaceIds) {
   return { ...count, top: count.blocked ? "blocked" : count.done ? "done" : count.working ? "working" : null };
 }
 
-// The order while active spaces go first. An agent that starts working or starts
-// needing the user takes its space, and itself inside it, to the top. Nothing else
-// moves anything: a finished one stays until others go above it. Its helpers count
-// as the agent. `saved`: the stored text; `save(text)` stores it.
+// The order while sorting is on: what needs the user, then what works or is done
+// but not looked at yet, then the quiet ones. The groups follow the marks the rows
+// show. Done shares a group with working, so finishing by itself moves nothing out
+// of it. Looking at a finished one makes it idle, and it drops.
+const tier = ({ top }) => (top === "blocked" ? 2 : top ? 1 : 0);
+
+// Inside a group the latest to start working or to need the user goes first. Only
+// that is stamped and stored, finishing leaves the stamp alone. An agent's helpers
+// count as the agent. `saved`: the stored text; `save(text)` stores it.
 const KEEP_ORDER = 500; // closed or disconnected ones remembered, latest first
 
 export class ActiveOrder {
@@ -120,16 +127,23 @@ export class ActiveOrder {
     this.save(JSON.stringify({ agents: [...this.agents], spaces: [...this.spaces] }));
   }
 
-  // The agents inside each space: pinned, then the latest to start.
+  // The agents inside each space: pinned, then by group, then the latest to start.
   sortAgents(model) {
     const at = (a) => this.agents.get(a.address)?.at ?? 0;
-    for (const list of model.bySpace.values()) list.sort((x, y) =>
-      Number(Boolean(y.pinned)) - Number(Boolean(x.pinned)) || at(y) - at(x) || (x.address < y.address ? -1 : 1));
+    for (const list of model.bySpace.values()) {
+      const group = new Map(list.map((a) => [a, tier(tally(model, [a]))]));
+      list.sort((x, y) =>
+        Number(Boolean(y.pinned)) - Number(Boolean(x.pinned))
+        || group.get(y) - group.get(x)
+        || at(y) - at(x)
+        || (x.address < y.address ? -1 : 1));
+    }
   }
 
-  // The spaces, inside each machine. Equals keep their own order. A repo moves
-  // together with its worktrees.
-  sortSpaces(rows) {
+  // The spaces, inside each machine: by group, then the latest to start. Equals
+  // keep their own order. A repo moves together with its worktrees, in the group of
+  // its most urgent row.
+  sortSpaces(rows, model) {
     const blocks = [];
     for (const r of rows) {
       if (r.tree && blocks.length) blocks.at(-1).push(r);
@@ -137,8 +151,9 @@ export class ActiveOrder {
     }
     const machineOf = (b) => b[0].w.machine ?? null;
     const at = new Map(blocks.map((b) => [b, Math.max(...b.map((r) => this.spaces.get(r.w.id) ?? 0))]));
+    const group = new Map(blocks.map((b) => [b, tier(summarize(model, b.map((r) => r.w.id)))]));
     return [...new Set(blocks.map(machineOf))].flatMap((m) =>
-      blocks.filter((b) => machineOf(b) === m).sort((x, y) => at.get(y) - at.get(x)).flat());
+      blocks.filter((b) => machineOf(b) === m).sort((x, y) => group.get(y) - group.get(x) || at.get(y) - at.get(x)).flat());
   }
 }
 
