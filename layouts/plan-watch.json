@@ -176,5 +176,8 @@
     12,
     16
   ],
-  "title": "Plan Watch"
+  "title": "Plan Watch",
+  "link_handlers": [
+    "plan-watch-links"
+  ]
 }

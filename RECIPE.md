@@ -137,6 +137,19 @@ and 7d, in aligned columns. Turn yellow at 70% used and red at 90%. Read
 Codex and Antigravity from collect.py's cache and pass the JSON to the
 filter, so one command does both.
 
+## File links
+
+Add `plan-watch-links` to the root `link_handlers`, with one rule for files
+and none for web links. For a local file, `handleLink` opens a 200 px popup
+at the pointer and returns "handled" at once: Open, Show in Finder and Copy
+path, 31 px rows like Herdr's own menu, with up, down, Enter and Esc. Run
+`open` with the path as its own argument, never through a shell, and close
+the popup only after `open` answers, since closing cancels pending calls.
+Return "pass" without a path or for another machine. Herdr gives no path for
+a missing file, so check the link's own text and notify "File not found".
+Done when a plain path and a named link both open the menu and a web link
+still opens the browser.
+
 ## Watch out
 
 - Target macOS. Keep Finder actions off remote rows. Bound Files to
@@ -183,7 +196,7 @@ filter, so one command does both.
   count. With sorting by activity on, that space moves to the top
   when the agent becomes blocked. Once it works again or is done, it sits
   below the spaces that need you and above the quiet ones.
-- Herdr check accepts all four folders. The shortcut works from Files,
+- Herdr check accepts all five folders. The shortcut works from Files,
   Changes and the terminal. Repeating it keeps Usage visible.
 - With the status line filter on, an idle Claude session cannot replace
   newer limits and shows the newest ones itself. A drop after a limit reset

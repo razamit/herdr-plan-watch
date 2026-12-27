@@ -51,7 +51,7 @@ file opens it in its default app. The tab strip follows the active tab.
 ## Add the layout
 
 1. Review the [recipe](RECIPE.md) and files. Copy [the layout](layouts/plan-watch.json)
-   to `~/.config/herdr-app/layouts/` and the four folders in [mods](mods/)
+   to `~/.config/herdr-app/layouts/` and the five folders in [mods](mods/)
    to `~/.config/herdr-app/mods/`. Use your Herdr app home if you moved it.
    Keep existing files if a name conflicts.
 2. Merge [the shortcut](keys.json) into your Herdr app home's `keys.json`.
@@ -179,9 +179,10 @@ single list:
    cp ~/.config/herdr-app/mods/plan-watch-usage/local.json ~/plan-watch-local.json
    ```
 
-2. Copy `mods/plan-watch-tree` to your Herdr app home's `mods` folder, and
-   replace `plan-watch-tabs`, `plan-watch-files` and `plan-watch-usage`
-   with the new copies. Then put your `local.json` back:
+2. Copy `mods/plan-watch-tree` and `mods/plan-watch-links` to your Herdr
+   app home's `mods` folder, and replace `plan-watch-tabs`,
+   `plan-watch-files` and `plan-watch-usage` with the new copies. Then put
+   your `local.json` back:
 
    ```sh
    cp ~/plan-watch-local.json ~/.config/herdr-app/mods/plan-watch-usage/local.json
@@ -219,6 +220,19 @@ notifications set `delivery = "external"` under `[notify]` in its
 Usage and its notifications when usagebar supplies them. For the Codex
 login line, usagebar also requires `show_email = true` under `[codex]` in
 its config. Keep local settings out of shared copies.
+
+## File links in the terminal
+
+Cmd-click a file link in a terminal for a small menu: **Open**, **Show in
+Finder** and **Copy path**. Open does what the click did before, so a line
+number in the link is not used. A link to a file that is gone shows a short
+message. Web links and links from other machines work as they always did.
+
+This is the `plan-watch-links` mod, so copy that folder along with the
+others. In a layout of your own, add
+`"link_handlers": ["plan-watch-links"]` at the root. Remove that line to
+get the plain click back. The mod runs macOS `open`, and `test` for a link
+that has no file.
 
 ## Programs and data
 
