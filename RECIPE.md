@@ -13,7 +13,9 @@ Finder from the space list or Files.
   footer. A space row is 30 px: arrow, colored initial, name, session
   count, then the repo or branch when it adds something. Worktree rows are
   28 px and sit under their repo.
-- An open space has its agents under it, 30 px each: program icon, name,
+- An open space has its agents under it, 30 px each. A thin line runs
+  down from the middle of the space's initial and branches to every agent,
+  with a rounded corner at the last one. Each row has a program icon, name,
   time since the last change and status. A measured context line makes the
   row 42 px. Sub-agents follow their agent on 26 px rows with tree lines.
 - A closed space shows marks at the right edge: a red "!" for needs you, a

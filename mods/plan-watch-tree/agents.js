@@ -9,8 +9,26 @@ import { programIcon, statusMark } from "./ui.js";
 import { RANK, agentName, duration, kidStatus } from "./model.js";
 
 // Where an agent's icon starts, and its sub-agents' lines.
-const AGENT_LEFT = 26;
+const AGENT_LEFT = 41;
 const SUB_LEFT = AGENT_LEFT + 8;
+// The line from a space to its agents, under the middle of its avatar, or of a
+// worktree's smaller branch icon.
+const SPACE_LINE = 28;
+const TREE_LINE = 26;
+
+const agentHeight = (context) => (context ? 42 : 30);
+
+// The piece of that line in one row. The pieces never overlap: the color is
+// see-through and would get brighter there. `first` reaches up to the avatar.
+function connector(t, x, height, first, last) {
+  const color = t.dim + "99", top = first ? -5 : 0, middle = height / 2 + 0.75;
+  const at = (left, y) => div().absolute().left(left).top(y);
+  if (last) return [at(x, top).w(9).h(middle - top).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(color)];
+  return [passing(t, x, top), at(x + 1.5, middle - 1.5).w(7.5).h(1.5).bg(color)];
+}
+
+// The line going by a row on its way to the next agent.
+const passing = (t, x, top = 0) => div().absolute().left(x).top(top).bottom(0).w(1.5).bg(t.dim + "99");
 
 function withContext(t, label, context) {
   if (!context) return label.flex_1();
@@ -78,7 +96,7 @@ function agentRow(view, a, subs, left, names, now, t) {
     .id(`ag-${a.address}`)
     .pl(left + AGENT_LEFT)
     .pr(8)
-    .h(context ? 42 : 30)
+    .h(agentHeight(context))
     .flex_none()
     .rounded(8)
     .items_center()
@@ -134,20 +152,23 @@ function subRow(view, key, { t: k, lines }, left, shown, t) {
 // `shown`: the agent an agent block shows. Each row drops a dragged space beside this one.
 export function agentRows(view, { w, i, tree }, agents, names, shown, now, t) {
   const left = tree ? TREE_INDENT : 0;
-  const rows = agents.flatMap((a) => {
+  const x = left + (tree ? TREE_LINE : SPACE_LINE);
+  const rows = agents.flatMap((a, n) => {
+    const last = n === agents.length - 1;
     const subs = view.model.subs.get(a.address);
-    const own = { key: `ag-${a.address}`, agent: a.address, el: agentRow(view, a, subs, left, names, now, t) };
+    const own = { key: `ag-${a.address}`, agent: a.address, el: agentRow(view, a, subs, left, names, now, t).relative()
+      .children(connector(t, x, agentHeight(view.paneContext?.text(a.address)), n === 0, last)) };
     if (view.foldedSubs.has(a.address)) return [own];
     // A kept sub-agent may show under two parents' rows when pinned: name the parent too.
     return [own, ...subs.map((s) => {
       const key = `sub-${a.address}-${s.t.address}`;
-      return { key, agent: s.t.address, el: subRow(view, key, s, left, shown, t) };
+      return { key, agent: s.t.address, el: subRow(view, key, s, left, shown, t).relative().when(!last, (row) => row.child(passing(t, x))) };
     })];
   });
   const under = view.drag.edge(w, i) === "bottom";
   return rows.map(({ key, agent, el }, n) => ({
     key,
     agent,
-    el: view.drag.zone(el, w).when(under && n === rows.length - 1, (row) => row.relative().child(dropLine(t, "bottom"))),
+    el: view.drag.zone(el, w).when(under && n === rows.length - 1, (row) => row.child(dropLine(t, "bottom"))),
   }));
 }

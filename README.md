@@ -4,11 +4,12 @@ A [Herdr](https://herdr.dev) layout for macOS. Open **Usage** with
 **Ctrl+Shift+U** to see plan limits, reset times and a red warning when
 a limit may run out early. Codex also shows available free resets.
 
-The sidebar is one list: each space with its agents under it. Click the
-arrow to open or close a space. A closed space still tells you what is
-going on inside: a red mark when an agent needs you, a dot when one is
-done, a spinner when one is working, with a number when there is more
-than one. The number after the name is how many agent sessions it has.
+The sidebar is one list: each space with its agents under it, joined to
+it by a line. Click the arrow to open or close a space. A closed space
+still tells you what is going on inside: a red mark when an agent needs
+you, a dot when one is done, a spinner when one is working, with a
+number when there is more than one. The number after the name is how
+many agent sessions it has.
 
 Two buttons above the list act on all of it. One opens or closes every
 space. The other sorts by activity: a space goes to the top when an agent
