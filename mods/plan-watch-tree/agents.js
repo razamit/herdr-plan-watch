@@ -17,18 +17,35 @@ const SPACE_LINE = 28;
 const TREE_LINE = 26;
 
 const agentHeight = (context) => (context ? 42 : 30);
+const subHeight = (context) => (context ? 38 : 26);
 
-// The piece of that line in one row. The pieces never overlap: the color is
-// see-through and would get brighter there. `first` reaches up to the avatar.
-function connector(t, x, height, first, last) {
-  const color = t.dim + "99", top = first ? -5 : 0, middle = height / 2 + 0.75;
-  const at = (left, y) => div().absolute().left(left).top(y);
-  if (last) return [at(x, top).w(9).h(middle - top).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(color)];
-  return [passing(t, x, top), at(x + 1.5, middle - 1.5).w(7.5).h(1.5).bg(color)];
+// How far a first line reaches up into the row above: to the avatar, the
+// worktree's icon or the parent agent's icon.
+const SPACE_REACH = 5;
+const TREE_REACH = 6.5;
+const SUB_REACH = 4;
+
+const lineColor = (t) => t.dim + "99";
+
+// The line going by a row on its way to the next one.
+const passing = (t, x, reach = 0) => div().absolute().left(x).top(-reach).bottom(0).w(1.5).bg(lineColor(t));
+
+// A row's own piece of line: a rounded corner on the last row, else a branch off
+// the passing line. The pieces never overlap: the color is see-through and would
+// get darker there.
+function connector(t, x, height, reach, last) {
+  const middle = height / 2 + 0.75;
+  const at = (left, top) => div().absolute().left(left).top(top);
+  if (last) return [at(x, -reach).w(9).h(middle + reach).border_l(1.5).border_b(1.5).rounded_bl(6).border_color(lineColor(t))];
+  return [passing(t, x, reach), at(x + 1.5, middle - 1.5).w(7.5).h(1.5).bg(lineColor(t))];
 }
 
-// The line going by a row on its way to the next agent.
-const passing = (t, x, top = 0) => div().absolute().left(x).top(top).bottom(0).w(1.5).bg(t.dim + "99");
+// A sub-agent's lines, one per level above it. `first`: of its parent's.
+function subLines(t, lines, height, first) {
+  return lines.map((l) => div().relative().w(9).h_full().mr(4).flex_none()
+    .when(l === "│", (el) => el.child(passing(t, 0)))
+    .when(l === "└" || l === "├", (el) => el.children(connector(t, 0, height, first ? SUB_REACH : 0, l === "└"))));
+}
 
 function withContext(t, label, context) {
   if (!context) return label.flex_1();
@@ -122,7 +139,7 @@ function agentRow(view, a, subs, left, names, now, t) {
     .child(statusMark(t, a.status));
 }
 
-function subRow(view, key, { t: k, lines }, left, shown, t) {
+function subRow(view, key, { t: k, lines }, first, left, shown, t) {
   const { listed } = view.model;
   const pic = programIcon(k.program, 14, t.foreground);
   const on = k.address === shown;
@@ -132,7 +149,7 @@ function subRow(view, key, { t: k, lines }, left, shown, t) {
     .pl(left + SUB_LEFT)
     .pr(8)
     .rounded(8)
-    .h(context ? 38 : 26)
+    .h(subHeight(context))
     .flex_none()
     .items_center()
     .text_size(12.5)
@@ -140,9 +157,7 @@ function subRow(view, key, { t: k, lines }, left, shown, t) {
     .cursor_pointer()
     .hover((s) => s.bg(t.hover))
     .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
-    .children(lines.map((l) => div().self_start().mt(-4).w(9).h(context ? 23 : 17).mr(4).flex_none()
-      .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
-      .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
+    .children(subLines(t, lines, subHeight(context), first))
     .when(Boolean(pic), (el) => el.child(div().mr(8).flex_none().child(pic)))
     .child(withContext(t, div().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address), context))
     .child(statusMark(t, kidStatus(k, listed)));
@@ -152,17 +167,18 @@ function subRow(view, key, { t: k, lines }, left, shown, t) {
 // `shown`: the agent an agent block shows. Each row drops a dragged space beside this one.
 export function agentRows(view, { w, i, tree }, agents, names, shown, now, t) {
   const left = tree ? TREE_INDENT : 0;
-  const x = left + (tree ? TREE_LINE : SPACE_LINE);
+  const x = left + (tree ? TREE_LINE : SPACE_LINE), reach = tree ? TREE_REACH : SPACE_REACH;
   const rows = agents.flatMap((a, n) => {
     const last = n === agents.length - 1;
     const subs = view.model.subs.get(a.address);
     const own = { key: `ag-${a.address}`, agent: a.address, el: agentRow(view, a, subs, left, names, now, t).relative()
-      .children(connector(t, x, agentHeight(view.paneContext?.text(a.address)), n === 0, last)) };
+      .children(connector(t, x, agentHeight(view.paneContext?.text(a.address)), n === 0 ? reach : 0, last)) };
     if (view.foldedSubs.has(a.address)) return [own];
     // A kept sub-agent may show under two parents' rows when pinned: name the parent too.
-    return [own, ...subs.map((s) => {
+    return [own, ...subs.map((s, j) => {
       const key = `sub-${a.address}-${s.t.address}`;
-      return { key, agent: s.t.address, el: subRow(view, key, s, left, shown, t).relative().when(!last, (row) => row.child(passing(t, x))) };
+      const first = s.lines.length > (subs[j - 1]?.lines.length ?? 0);
+      return { key, agent: s.t.address, el: subRow(view, key, s, first, left, shown, t).relative().when(!last, (row) => row.child(passing(t, x))) };
     })];
   });
   const under = view.drag.edge(w, i) === "bottom";

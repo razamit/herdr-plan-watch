@@ -17,7 +17,8 @@ Finder from the space list or Files.
   down from the middle of the space's initial and branches to every agent,
   with a rounded corner at the last one. Each row has a program icon, name,
   time since the last change and status. A measured context line makes the
-  row 42 px. Sub-agents follow their agent on 26 px rows with tree lines.
+  row 42 px. Sub-agents follow their agent on 26 px rows, joined
+  to it by the same line.
 - A closed space shows marks at the right edge: a red "!" for needs you, a
   dot for done and a spinner for working, each with a count above one.
   Idle agents add no mark. The tooltip spells out the totals.
