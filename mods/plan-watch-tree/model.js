@@ -2,6 +2,9 @@
 // what a closed space says, and which spaces are open.
 // No herdr or gpui imports, so `node --test` can run it.
 
+import { openText, workingText } from "./sessions.js";
+export { agentName, clean, leadPanes } from "./sessions.js";
+
 export const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
@@ -203,6 +206,17 @@ export function fit(room, summary, agents = 0) {
   return { count: agents > 0 && spare >= 0, finder: spare >= FINDER + 2 * GAP, tail: spare >= TAIL + GAP, combined: free < 0 };
 }
 
+// How many sessions are open, for a machine's row, in the words that fit in
+// `room` px beside its whole name and, when folded, its marks. The working ones
+// go first, then the count. Folded, the marks tell what works.
+const NAME_CHAR = 5.9, ROW_GAP = 7, CHAR = 5.7;
+export function countText(name, open, working, folded, summary, room) {
+  const marks = folded && summary?.top ? marksWidth(summary) + ROW_GAP : 0;
+  const short = openText(open), more = folded ? "" : workingText(working);
+  const fits = (text) => NAME_CHAR * name.length + marks + ROW_GAP + CHAR * text.length <= room;
+  return [more && `${short} · ${more}`, short].find((text) => text && fits(text)) ?? "";
+}
+
 // Every agent with a pane in the order the list has them, closed spaces included.
 export function agentOrder(model, spaceIds) {
   const out = new Set();
@@ -255,41 +269,6 @@ export class FoldState {
     this.open = new Set();
     this.store();
   }
-}
-
-// Drops what an agent puts before its title: a status glyph or spinner and the separator
-// after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
-// Stops at an opening bracket or quote, and at an emoji, except for known status marks.
-export const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
-
-// Each tab's terminal that names it: first agent, else first focused, else first.
-export function leadPanes(panes) {
-  const leads = new Map();
-  for (const p of panes) {
-    if (!p.terminal) continue;
-    const current = leads.get(p.tab);
-    if (!current || (!current.program?.agent && (p.program?.agent || (!current.focused && p.focused)))) leads.set(p.tab, p);
-  }
-  return leads;
-}
-
-function tabTitle(tab, l) {
-  const prog = l?.program?.name;
-  const live = clean(l?.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((l?.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
-  return (tab.name === prog || !tab.named) && telling ? live : tab.name;
-}
-
-// An agent row's name: its tab's name or its own title. The space's name and an
-// automatic tab number say nothing under the space, so the program's name stands in.
-export function agentName(a, tab, lead, sharesTab) {
-  const name = tab
-    ? tabTitle(sharesTab ? { ...tab, named: false } : tab, sharesTab ? a : lead)
-    : clean(a.title);
-  const empty = !name || /^\d+$/.test(name) || name === a.space_name;
-  return empty ? a.program?.name || name || a.address : name;
 }
 
 export function duration(ms) {

@@ -206,3 +206,15 @@ test("active order: per machine, worktrees stay with their repo", () => {
   assert.deepEqual(ids(), ["c", "c1", "a", "b", "d", "v/y", "v/x"], "a repo goes by its most urgent row");
   assert.deepEqual(order.sortSpaces([], model), []);
 });
+
+test("the computer's row: the working ones give way first, then the count, before the name and the marks", () => {
+  const none = { blocked: 0, done: 0, working: 0, top: null }, marks = { blocked: 1, done: 1, working: 3, top: "blocked" };
+  assert.equal(m.countText("This computer", 20, 3, false, none, 275), "20 open · 3 working");
+  assert.equal(m.countText("This computer", 20, 0, false, none, 275), "20 open");
+  assert.equal(m.countText("This computer", 20, 3, false, none, 150), "20 open");
+  assert.equal(m.countText("This computer", 20, 3, false, none, 100), "");
+  assert.equal(m.countText("This computer", 20, 3, true, marks, 275), "20 open");
+  assert.equal(m.countText("This computer", 20, 3, true, marks, 150), "");
+  assert.equal(m.countText("This computer", 0, 0, false, none, 275), "0 open");
+  assert.equal(m.countText("a-server-with-a-long-name", 20, 3, false, none, 250), "20 open");
+});

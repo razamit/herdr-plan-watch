@@ -18,6 +18,18 @@ ones. In each group the latest to start is on top. Finishing by itself
 moves nothing. A finished space drops once you look at it. Sorting is on at
 first. Turn it off to keep your own order and drag spaces around.
 
+The bottom of Usage shows this computer and every machine added to Herdr:
+how many agent sessions are open and working on each, how much memory and
+CPU they use, and the three heaviest of all. A session turns yellow at
+10 GB, or at a quarter of its machine's memory when that is less, and names
+the program that holds most of it. Click a session to go to it. Its space
+is shown when the title alone does not tell sessions apart. With another
+machine added, each connected machine's row in the sidebar has its count too.
+
+A session includes all it started, also a server that kept running after
+its shell ended. Such a program counts until its session closes. The
+figures are estimates, since memory that programs share is counted in each.
+
 Hover over a space or folder to open it in Finder. The button beside a
 file opens it in its default app. The tab strip follows the active tab.
 
@@ -216,6 +228,16 @@ its config. Keep local settings out of shared copies.
   reads its configuration, local agent state, session logs and caches.
   It can contact providers with existing logins. Usage watches the cache
   files and session folders usagebar reports. Pane context uses local data.
+- While Usage is visible, a shell script runs every 15 seconds for the
+  memory and CPU of your sessions, here and, through Herdr's own connection,
+  on each connected macOS or Linux machine with open sessions. It installs
+  and writes nothing there. It asks `hc connect` for the terminals and reads
+  the processes with `ps`, on Linux from `/proc`. A second script looks for
+  `HC_TERMINAL_ID`, which Herdr sets in its terminals, in the environment of
+  processes that no longer have a parent in one. Terminal lists,
+  environments and arguments can hold secrets, so they are filtered on the
+  machine they are on, in the same pipe. Only figures, process IDs, program
+  names and terminal addresses reach the mod, and it saves none of them.
 - For OpenCode Go without `OPENCODE_GO_COOKIE`, usagebar may import a
   Chromium session and run macOS `security` to read a Keychain password.
   With `USAGEBAR_ENABLE_GROK_RPC=1`, it can run `grok agent stdio` as a

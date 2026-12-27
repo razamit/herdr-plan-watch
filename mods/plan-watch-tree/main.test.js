@@ -420,3 +420,24 @@ test("needs you goes first, then working, the latest to start on top, until the 
   render(again);
   assert.equal(again.drag.enabled, true, "the choice is saved");
 });
+
+test("every connected machine's row counts its own open sessions, the rail doesn't", async () => {
+  host.spaces = () => [{ id: "s1", name: "Here", tabs: [] }, { id: "s2", name: "There", machine: "server", tabs: [] }];
+  fixture(
+    [agent("t1"), agent("t2", "codex", { status: "idle" }), agent("server/t3", "codex", { space: "s2" })],
+    [terminal("t1", 1), terminal("t2", 2), terminal("t4", 4, { program: { shell: true } }), terminal("server/t3", 3)],
+  );
+  host.hc = () => jsonResult({ machines: [{ name: "server", state: "connected" }] });
+  const view = await boot();
+  const row = (id) => texts(node(render(view), id));
+  assert.ok(row("machine-local").includes("2 open · 1 working"));
+  assert.ok(row("machine-server").includes("1 open · 1 working"));
+  view.machines.list[0].state = "asleep";
+  assert.ok(!row("machine-server").some((text) => text.includes("open")), "no count while it is away");
+  click(render(view), "machine-local");
+  assert.ok(row("machine-local").includes("2 open"));
+  view.width = 170;
+  assert.ok(!row("machine-local").some((text) => text.includes("open")));
+  host.layout.children[0].size.px = 44;
+  assert.ok(!row("machine-local").some((text) => text.includes("open")));
+});

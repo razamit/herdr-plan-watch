@@ -25,6 +25,17 @@ Finder from the space list or Files.
 - A 42 px tab strip sits above the active terminal. The terminal has
   8 px around it and a 28 px status strip below. Files, Changes and
   Usage share a hidden 368 px right panel.
+- Usage ends with a memory and CPU block, above its footer and never
+  scrolled. One or two machines get two lines each: name, open and working
+  sessions, then a RAM and a CPU bar with their totals. Three or more get
+  one line each under RAM and CPU headings. This computer is first. Below
+  are the three heaviest sessions of all machines, with the machine's name
+  on those from another. A session is yellow from 10 GB, or a quarter of its
+  machine's memory when that is less, in the bar too, with a second line for
+  the program that holds most of its memory. A row adds its space in gray
+  when its title is only the program's name or is shared with another row.
+  When another machine is added, the sidebar row of this computer and of every
+  connected machine shows its own session count.
 - Use Herdr's theme, muted secondary text and the terminal font for
   limit tags. Full shows a six-pixel bar, percent, countdown and local
   reset time per window. Remaining capacity is green, yellow or red.
@@ -60,6 +71,14 @@ Finder from the space list or Files.
   Ctrl+Shift+U opens Usage and leaves it open on repeat. Switch between
   Open panes and All, or Full and Compact. Press R there to refresh.
   Clicking a limit notification opens Usage.
+- Count live terminals that run an agent, with a pane or without one. Leave
+  out plain shells. Each machine says for itself when it has no session open,
+  is not connected, is being read for the first time or could not be read.
+  Click a session to focus its pane, or to open its terminal when it has none.
+- Below 320 px the block drops the word "working" and the sessions' CPU, and
+  below 360 px the one-line machines drop their bars. In a low panel the
+  limits come first: the sessions go, then each machine gets one line, then
+  the whole block goes.
 - Hover a local space or Files row for its open button. Open folders
   in Finder, reveal app bundles and open files in their default apps.
   The Files header opens the current folder. Clicking a row expands
@@ -81,6 +100,15 @@ state. Use run for pane focus, tab actions and layout.select/show/hide,
 openOverlay for menus, nextCommand for open-usage and notify for toasts.
 Use exec, hc, readTextFile and watchFolder. Keep each mod's SVGs local,
 including the Lucide open buttons. Use Herdr's shared chrome icons.
+
+For the block, run one POSIX sh and awk script (reading.js) on each machine
+with exec's `on`, and list the machines with `hc machine ls`. It gets each
+terminal's first process from `hc connect` (terminal.list) and all processes
+from `ps`, on Linux from `/proc`. There CPU is the time used between two
+readings; the first takes two samples a second apart. A process belongs to
+the nearest session above it. For those without one, take `HC_TERMINAL_ID`
+from the process's environment, or from the nearest parent that has it.
+load.js does the sums, origin.js the second look and readings.js the runs.
 
 Run usagebar collect in v1 format via Python, with direct fallback.
 Run usagebar notify and pane-context directly. Use Codex app-server's
@@ -117,6 +145,18 @@ filter, so one command does both.
 - Bundle a real copy of the usage model.js in each consuming mod. In
   `plan-watch-tree` it is named usage-model.js. Keep layout-visibility.js
   and match the panel's mod name. Merge the keymap. Preserve unrelated keys.
+- Keep sessions.js the same in `plan-watch-tree` and `plan-watch-usage`, so
+  the sidebar and the block agree. Read processes only while Usage can be
+  seen, one reading at a time for each machine. A slow or failed machine
+  never holds up another, and one that goes away loses its figures.
+- Environments and arguments hold secrets, and so do terminal lists. Filter
+  them inside the pipe on their own machine, let only figures, process IDs,
+  program names and valid addresses out, and never log or save the rest.
+- Never count Herdr, its core or anything above a terminal's first process,
+  even with the variable set. Skip an address that is no open session, and a
+  process older than the terminal, since an address may be used again. If the
+  second look fails, show what the parents give. macOS hides the environment
+  of its own programs, so one of those counts only through a parent.
 - Refresh Usage every 15 seconds while visible and every minute while
   hidden after first use. Poll notifications every 15 seconds. Provider
   tools can use the network. Hide account email unless explicitly enabled.
@@ -153,5 +193,8 @@ filter, so one command does both.
 - A missing optional CLI leaves usagebar usable. Reset times, warnings
   and free resets appear with matching data. Account email stays hidden
   by default. Scrolling keeps the active tab visible.
+- A server left running by a closed shell counts for its open session, and
+  the block names it when it makes the session heavy. Hiding Usage stops the
+  readings.
 - Local open buttons reach the right folders and files. A remote row has
   no Finder action.

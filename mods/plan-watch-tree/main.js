@@ -8,6 +8,7 @@
 //   agents.js   the rows under an open space
 //   ui.js       marks, avatars, the sidebar's width
 //   git.js, order.js, machines.js, context.js   what feeds them
+//   sessions.js   which sessions are open and their names, the same file as plan-watch-usage's
 //   usage-model.js   a copy of plan-watch-usage/model.js, for context.js
 
 import { View, div, svg } from "gpui-kit";
@@ -21,6 +22,7 @@ import Machines from "./machines.js";
 import { Drag, spaceRow, spaceCell } from "./spaces.js";
 import { agentRows } from "./agents.js";
 import { ActiveOrder, FoldState, agentOrder, agentsOf, buildModel, leadPanes, summarize } from "./model.js";
+import { openSessions, workingCount } from "./sessions.js";
 import { expandSidebar, find, narrow, railCell, sidebar } from "./ui.js";
 
 const OPEN_KEY = "spaces.open";
@@ -121,7 +123,7 @@ export default class SpaceTree extends View {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const about = machines.about(m);
       const inside = every.filter((r) => (r.w.machine ?? null) === m).map((r) => r.w.id);
-      const head = cell(machines.head(about, summarize(this.model, inside), t, collapsed, ctx.width));
+      const head = cell(machines.head(about, summarize(this.model, inside), t, collapsed, ctx.width, ctx.sessions(m)));
       if (!collapsed && about.rebuilt) return [head];
       const guidance = !collapsed && about.login ? [plain(machines.guidance(about, t))] : [];
       if (about.folded) return [head, ...guidance];
@@ -189,7 +191,11 @@ export default class SpaceTree extends View {
     const perTab = new Map();
     for (const a of [...this.model.bySpace.values()].flat()) perTab.set(a.tab, (perTab.get(a.tab) ?? 0) + 1);
     const names = { tabs: new Map(sp.flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab])), leads: leadPanes(ps), perTab };
-    const items = this.items(rows, { t, collapsed, now, names, shown: focused()?.agent, width: this.width ?? side?.size?.px ?? 380 });
+    const sessions = (machine) => {
+      const open = openSessions(list, all, machine);
+      return { open: open.length, working: workingCount(open) };
+    };
+    const items = this.items(rows, { sessions, t, collapsed, now, names, shown: focused()?.agent, width: this.width ?? side?.size?.px ?? 380 });
     this.reveal(items, rows, list);
 
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)

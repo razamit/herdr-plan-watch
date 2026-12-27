@@ -4,6 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import * as herdr from "herdr";
 import { exec, home, appHome, readTextFile, watchFolder, agents, panes, layout, props as viewProps, theme, settings } from "herdr";
 import { usageVisible } from "./layout-visibility.js";
+import Computer from "./computer.js";
 import {
   hostIconSpec, bandColors, fillWidth, windowTagWidth, quotaWindowRows, openPanes, groupAccounts, groupName, accountTitle, hint, percentWord,
   shareLine, accountShareLines, apiWindowParts, apiModelsText, noDataText, metaText, calloutParts, compactName, compactPlaceholder,
@@ -32,6 +33,8 @@ export default class AgentUsage extends View {
     this.watching = new Set(); this.watchedFiles = new Map(); this.fingerprints = new Map();
     this.lastWatchRefresh = 0; this.watchTrailing = false; this.watchDeadline = 0;
     this.generation = 0; this.rerun = false; this.tick = 0;
+    this.size = { width: 368, height: 860 }; // the panel's, in the px drawn with
+    this.computer = new Computer(() => !herdr.checking?.() && herdr.window?.()?.visible !== false && this.shown(), VISIBLE_MS);
     if (herdr.checking?.()) return;
     this.paths = { binary: "usagebar", configDir: `${home()}/.config/plan-watch-usage` };
     cx.spawn(async (cx) => {
@@ -43,6 +46,7 @@ export default class AgentUsage extends View {
     });
     cx.timer.every(VISIBLE_MS, (cx) => {
       this.tick += 1;
+      this.computer.read(cx);
       if (this.tick % HIDDEN_EVERY === 0 || this.shown()) this.refresh(cx);
     });
     // No one-shot timer in the host. This tick launches a trailing watch refresh
@@ -89,6 +93,11 @@ export default class AgentUsage extends View {
       }
     });
     cx.notify();
+  }
+
+  refreshAll(cx) {
+    this.computer.read(cx);
+    this.refresh(cx);
   }
 
   // Hidden watches wait for the 60 s timer. Visible ones refresh, coalescing
@@ -195,10 +204,17 @@ export default class AgentUsage extends View {
     const hasRows = count > 0 || api.length > 0;
     // Only a recognized quota-policy note, and only when PAYG is all that is shown.
     const quotaTitle = count === 0 && api.length > 0 ? quotaPolicyTitle(this.report) : "";
+    const machines = this.computer.render(cx, t, this.size);
     return v_flex().id("plan-watch-usage").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
-      .on_key_down((e, cx) => { if (e.key === "r") { this.refresh(cx); cx.stop_propagation(); } })
+      // Reported in window px, and the panel is drawn zoomed.
+      .on_size_change((size, cx) => {
+        const zoom = settings().zoom || 1;
+        this.size = { width: size.width / zoom, height: size.height / zoom };
+        cx.notify();
+      })
+      .on_key_down((e, cx) => { if (e.key === "r") { this.refreshAll(cx); cx.stop_propagation(); } })
       .child(this.header(t, count, cx))
       .when(Boolean(this.error), (el) => el.child(div().px(14).py(6).text_size(11.5).text_color(t.ansi1).border_b(1).border_color(t.border).child(this.error)))
       .child(!hasRows ? this.empty(t) : v_flex().id("plan-watch-usage-list").flex_1().min_h(0).overflow_y_scrollbar()
@@ -213,6 +229,7 @@ export default class AgentUsage extends View {
         ]))
         .when((this.report?.lowCachePanes ?? []).length > 0, (el) => el.child(div().px(14).py(8).text_size(11.5).text_color(t.ansi1)
           .child(lowCacheText(this.report)))))
+      .when(Boolean(machines), (el) => el.child(machines))
       .child(this.footer(t, cx));
   }
 
@@ -405,7 +422,7 @@ export default class AgentUsage extends View {
         .child(seg("view-full", "Full", !this.compact, (_e, cx) => this.setCompact(false, cx)))
         .child(seg("view-compact", "Compact", this.compact, (_e, cx) => this.setCompact(true, cx))))
       .child(h_flex().id("refresh").h(26).px(10).gap(6).items_center().rounded(7).bg(t.raised).text_size(12).text_color(t.foreground)
-        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.refresh(cx))
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.refreshAll(cx))
         .child(div().text_color(this.busy ? t.dim : t.foreground).child("Refresh"))
         .child(div().font_family(monoFont()).text_size(11).text_color(t.dim).child("r")));
   }

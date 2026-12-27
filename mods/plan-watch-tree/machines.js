@@ -5,7 +5,7 @@ import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { machines, spaces, run, openOverlay, hc } from "herdr";
 import { cornerMark, marks, RAIL_CELL } from "./ui.js";
-import { fit, machineCell } from "./model.js";
+import { countText, fit, machineCell } from "./model.js";
 
 export default class Machines {
   constructor(cx) {
@@ -104,10 +104,13 @@ export default class Machines {
   }
 
   // `summary`: what its agents are up to, shown when it is folded.
-  // `width`: the list's, to know what fits.
-  head({ m, repair, machine, connected, rebuilt, login, folded }, summary, t, collapsed, width) {
+  // `width`: the list's, to know what fits. `sessions`: { open, working } on this
+  // machine, shown while it is connected.
+  head({ m, repair, machine, connected, rebuilt, login, folded }, summary, t, collapsed, width, sessions = null) {
     // Paddings, icon, dot, chevron, gaps, then the + or the state's word.
-    const { combined } = fit(width - 83 - (connected ? 22 : 75), summary);
+    const room = width - 83 - (connected ? 22 : 75);
+    const { combined } = fit(room, summary);
+    const count = sessions && connected && !rebuilt && !login ? countText(m ?? "This computer", sessions.open, sessions.working, folded, summary, room) : "";
     const own = login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer";
     const cell = machineCell(own, folded, summary);
     const corner = cornerMark(t, cell.top, true);
@@ -136,6 +139,7 @@ export default class Machines {
             .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
             .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
             .child(repair?.busy ? "Connecting…" : "Connect"))))
+        .when(Boolean(count), el => el.child(div().flex_none().text_color(t.muted).child(count)))
         .when(folded && Boolean(summary.top), el => el.child(marks(t, summary, `machine-${m ?? "local"}`, combined)))
         .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
