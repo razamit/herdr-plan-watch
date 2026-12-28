@@ -158,7 +158,7 @@ brings the old one back. Rows for tools you don't have are left out, and
 the bar works without usagebar. The Claude row shows the account's newest
 limits, also in a session that has been idle. A limit that has reset since
 the last reading is left out, and a reading of 30 minutes or more shows its
-age.
+age. A ChatGPT plan with only a weekly limit shows only 7d for Codex.
 
 The Codex and Antigravity figures are the ones the Usage panel keeps. The
 bar can't tell which panes are open, so it refreshes both in the background

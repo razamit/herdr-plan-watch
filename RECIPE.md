@@ -198,6 +198,8 @@ still opens the browser.
   processes. Use at least three recent samples for five-hour projections.
   Use average pace for weekly limits. Discard predictions beyond reset.
 
+- Tell Codex limits apart by their length, not by primary or secondary. A plan
+  with only a weekly limit sends it as primary, and then only 7d is shown.
 ## Done when
 
 - Closing a space with a blocked agent shows its red mark and session

@@ -92,10 +92,12 @@ def codex_reply(binary, timeout=8):
 def codex_limits(binary):
     reply = codex_reply(binary)
     windows = {}
-    for tag, (duration, slot) in WINDOWS.items():
-        w = reply["rateLimits"].get(slot) or {}
-        if w.get("windowDurationMins") == duration and w.get("usedPercent") is not None:
-            windows[tag] = [round(w["usedPercent"]), int(w.get("resetsAt") or 0)]
+    # Go by length, not slot: a plan with only a weekly limit sends it as primary.
+    sent = [reply["rateLimits"].get(slot) or {} for slot in ("primary", "secondary")]
+    for tag, (duration, _) in WINDOWS.items():
+        for w in sent:
+            if w.get("windowDurationMins") == duration and w.get("usedPercent") is not None:
+                windows[tag] = [round(w["usedPercent"]), int(w.get("resetsAt") or 0)]
     credits = (reply.get("rateLimitResetCredits") or {}).get("credits") or []
     return windows, [[c.get("title") or "", int(c.get("expiresAt") or 0)]
                      for c in credits if c.get("status") == "available"]

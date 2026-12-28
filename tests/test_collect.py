@@ -97,6 +97,15 @@ print('Gemini Models', 'Weekly Limit Remaining', '15%', end.isoformat(), sep=chr
         self.assertEqual(agy["windows"][0]["displayPercent"], 15)
         self.assertRegex(agy["windows"][0]["runOut"]["text"], r"\| (?:.+ )?\d\d:\d\d")
 
+    def test_codex_week_is_found_in_either_slot(self):
+        short = dict(usedPercent=75, windowDurationMins=300, resetsAt=9)
+        week = dict(usedPercent=35, windowDurationMins=10080, resetsAt=8)
+        for first, second, expected in ((short, week, {"5h": [75, 9], "7d": [35, 8]}),
+                                        (week, None, {"7d": [35, 8]}), (short, None, {"5h": [75, 9]})):
+            reply = dict(rateLimits=dict(primary=first, secondary=second))
+            with patch.object(collect, "codex_reply", return_value=reply):
+                self.assertEqual(collect.codex_limits("codex")[0], expected)
+
     def test_hung_partial_reply_is_reaped(self):
         pid = self.home / "pid"
         program = self.fake("codex", f"""import os, time
