@@ -2,9 +2,9 @@
 
     [Opus high] weather-app | main | Hourly forecast
     [####------] 42% 84k/200k | Σ 134k (1a) | $1.5000
-    Claude      5h 66% pace: +16% 2h 30m  |  7d 42% pace: -20% 4d 7h
-    Antigravity 5h 88% pace: +20% 3h 22m  |  7d 17% pace: -19% 2d 12h
-    Codex       5h 29% pace: -16% 2h 15m  |  7d 54% pace: -16% 4d 20h
+    Claude      7d 42% pace: -20% 4d 7h   |  5h 66% pace: +16% 2h 30m
+    Antigravity 7d 17% pace: -19% 2d 12h  |  5h 88% pace: +20% 3h 22m
+    Codex       7d 54% pace: -16% 4d 20h
 
 Reads Claude Code's status line JSON on stdin. The Codex and Antigravity
 rows come from the readings collect.py keeps, which refresh in the
@@ -30,7 +30,8 @@ import statusline  # noqa: E402
 CYAN, GREEN, YELLOW, RED, DIM, RESET = (
     f"\033[{code}m" for code in (36, 32, 33, 31, 2, 0))
 ANSI = re.compile(r"\033\[[0-9;]*m")
-WINDOWS = {"5h": ("five_hour", 300), "7d": ("seven_day", 10080)}
+# In the order shown. 5h is last because not every plan has one.
+WINDOWS = {"7d": ("seven_day", 10080), "5h": ("five_hour", 300)}
 # What a request sent: fresh input, the cached prefix and what it added to the
 # cache. Its output is part of the next request's input.
 CONTEXT_KEYS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -168,26 +169,28 @@ def limit_rows(status, replied, now):
 
 
 def table(rows):
-    """The rows with every column lined up."""
+    """The rows lined up. Each row's limits close up, so a missing one leaves no gap."""
     def width(text):
         return len(ANSI.sub("", text))
 
     name_width = max((width(name) for name, _, _ in rows), default=0)
     lines = [name.ljust(name_width) for name, _, _ in rows]
-    first = True
+    slots = [[] for _ in rows]
     for tag in WINDOWS:
         used = [cells[tag] for _, cells, _ in rows if tag in cells]
-        if not used:
-            continue
         widths = [max(map(width, column)) for column in zip(*used)]
-        for i, (_, cells, _) in enumerate(rows):
-            here = cells.get(tag, ("", "", ""))
-            gaps = [" " * (w - width(cell)) for cell, w in zip(here, widths)]
-            shown = [gap + cell if n == 0 else cell + gap
-                     for n, (cell, gap, w) in enumerate(zip(here, gaps, widths)) if w]
-            lines[i] += (" " if first else "  |  " if tag in cells else "     ") + " ".join(
-                [tag if tag in cells else " " * len(tag)] + shown)
-        first = False
+        for slot, (_, cells, _) in zip(slots, rows):
+            if tag not in cells:
+                continue
+            gaps = [" " * (w - width(cell)) for cell, w in zip(cells[tag], widths)]
+            slot.append(" ".join([tag] + [
+                gap + cell if n == 0 else cell + gap
+                for n, (cell, gap, w) in enumerate(zip(cells[tag], gaps, widths)) if w]))
+    for n in range(max(map(len, slots), default=0)):
+        slot_width = max(width(slot[n]) for slot in slots if n < len(slot))
+        for i, slot in enumerate(slots):
+            if n < len(slot):
+                lines[i] += ("  |  " if n else " ") + slot[n] + " " * (slot_width - width(slot[n]))
     return [line.rstrip() + note for line, (_, _, note) in zip(lines, rows)]
 
 

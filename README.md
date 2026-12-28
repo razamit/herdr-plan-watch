@@ -128,9 +128,9 @@ name, context use, cost, and what is left of each plan limit.
 ```text
 [Opus high] weather-app | main | Hourly forecast
 [####------] 42% 84k/200k | Σ 134k (1a) | $1.5000
-Claude      5h 66% pace: +16% 2h 30m  |  7d 42% pace: -20% 4d 7h
-Antigravity 5h 88% pace: +20% 3h 22m  |  7d 17% pace: -19% 2d 12h
-Codex       5h 29% pace: -16% 2h 15m  |  7d 54% pace: -16% 4d 20h
+Claude      7d 42% pace: -20% 4d 7h   |  5h 66% pace: +16% 2h 30m
+Antigravity 7d 17% pace: -19% 2d 12h  |  5h 88% pace: +20% 3h 22m
+Codex       7d 54% pace: -16% 4d 20h
 ```
 
 `Σ` adds the context of the session's subagents, here one. Pace compares

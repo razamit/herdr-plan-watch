@@ -87,10 +87,11 @@ class ClaudeBarTest(unittest.TestCase):
         self.assertLess(time.time() - started, 10, "it never waits for a provider's CLI")
         self.assertEqual(lines[0], "[Opus high] weather-app | main | Hourly forecast")
         self.assertEqual(lines[1], "[####------] 42% 84k/200k | Σ 134k (1a) | $1.5000")
-        self.assertRegex(lines[2], r"^Claude      5h 66% pace: \+16% 2h 30m  \|  7d  42% pace: -20% 4d 7h$")
-        self.assertRegex(lines[3], r"^Antigravity\s+\|  7d  17% pace: -19% 2d 12h \(as of 45m ago\)$")
-        self.assertRegex(lines[4], r"^Codex       5h 29% pace: -16% 2h 15m  \|  7d 100%$")
+        self.assertRegex(lines[2], r"^Claude      7d  42% pace: -20% 4d 7h   \|  5h 66% pace: \+16% 2h 30m$")
+        self.assertRegex(lines[3], r"^Antigravity 7d  17% pace: -19% 2d 12h \(as of 45m ago\)$")
+        self.assertRegex(lines[4], r"^Codex       7d 100%\s+\|  5h 29% pace: -16% 2h 15m$")
         self.assertEqual(len({line.index("7d") for line in lines[2:]}), 1, "columns line up")
+        self.assertEqual(lines[2].index("5h"), lines[4].index("5h"), "columns line up")
         deadline = time.time() + 10
         while not (self.home / "got").exists() and time.time() < deadline:
             time.sleep(0.05)
@@ -133,12 +134,12 @@ class ClaudeBarTest(unittest.TestCase):
 
         idle = self.full()
         reply(idle, "idle.jsonl", 45)
-        self.assertRegex(self.bar(idle)[2], r"^Claude 5h 66% .* 4d 7h \(as of 45m ago\)$")
+        self.assertRegex(self.bar(idle)[2], r"^Claude 7d .* 4d 7h  \|  5h 66% .* \(as of 45m ago\)$")
         busy = json.loads(json.dumps(idle))
         busy["rate_limits"]["five_hour"]["used_percentage"] = 50
         reply(busy, "busy.jsonl", 5)
         for status in (busy, idle, {}):
-            self.assertRegex(self.bar(status)[2], r"^Claude 5h 50% .* 4d 7h$")
+            self.assertRegex(self.bar(status)[2], r"^Claude 7d .* 4d 7h  \|  5h 50% ")
 
     def test_a_pipe_as_transcript_does_not_hang_the_bar(self):
         status = self.full()

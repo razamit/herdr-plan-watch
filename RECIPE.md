@@ -140,8 +140,9 @@ Find usagebar the way collect.py does.
 Optionally add `plan-watch-usage/claude_bar.py`, a Claude Code status line.
 Line one has model, effort, folder, branch and session name. Line two has a
 ten-step context bar, tokens, the session total with subagents and cost.
-Then one row per provider with what is left, pace and time to reset for 5h
-and 7d, in aligned columns. Turn yellow at 70% used and red at 90%. Read
+Then one row per provider with what is left, pace and time to reset for 7d
+and then 5h, in aligned columns. 5h is last because not every plan has one,
+so a row without it leaves no gap. Turn yellow at 70% used and red at 90%. Read
 Codex and Antigravity from collect.py's cache and pass the JSON to the
 filter, so one command does both.
 
@@ -197,9 +198,9 @@ still opens the browser.
 - Refresh Codex every three minutes and Antigravity every ten in detached
   processes. Use at least three recent samples for five-hour projections.
   Use average pace for weekly limits. Discard predictions beyond reset.
-
 - Tell Codex limits apart by their length, not by primary or secondary. A plan
   with only a weekly limit sends it as primary, and then only 7d is shown.
+
 ## Done when
 
 - Closing a space with a blocked agent shows its red mark and session
