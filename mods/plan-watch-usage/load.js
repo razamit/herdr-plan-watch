@@ -2,6 +2,8 @@
 // machine use. No herdr or gpui imports, so `node --test` can run it (load.test.js).
 // reading.js gets the processes, computer.js holds the view.
 
+import { MODEL_ROW } from "./models.js";
+
 const GB = 1024 ** 3;
 export const HEAVY = 10 * GB;
 const TOP = 3;
@@ -167,19 +169,26 @@ export function machineState(connected, open, failed, load) {
 // leave the limits less than 160, then what would leave them less than 110: two lines for
 // a machine become one, and at last the whole block goes.
 // `lines`: one line for each machine. `bars`: whether those lines have room for bars.
+// `models`: whether the models at work have room under their machines. They go before the
+// whole block does. `rows`: how many rows of them each machine has.
 // `roomy`: whether two lines have room for all their words. `row`: whether the title row
 // alone fits, which is all there is of the closed block.
 const REST = 84; // the panel's header, footer and borders
 const SESSIONS = 94; // their heading, three rows and padding, less the padding below without them
-export function blockFit(width, height, machines) {
+const MODELS_END = 2; // below them, where a machine has one line
+export function blockFit(width, height, machines, rows = []) {
   const top = 33; // the block's border, title row and padding
-  const two = top + machines * 42 + (machines - 1) * 4, one = top + machines * 22;
   const left = (block) => height - REST - block;
-  const usual = machines > 2 ? one : two;
-  const lines = machines > 2 || (machines > 1 && left(two) < 110);
+  const all = rows.reduce((sum, count) => sum + count * MODEL_ROW, 0);
+  const pick = (more, end) => {
+    const two = top + machines * 42 + (machines - 1) * 4 + more, one = top + machines * 22 + more + end;
+    const lines = machines > 2 || (machines > 1 && left(two) < 110);
+    return { lines, usual: machines > 2 ? one : two, block: left(lines ? one : two) >= 110 };
+  };
+  const full = pick(all, rows.filter(Boolean).length * MODELS_END);
+  const { lines, usual, block } = full.block ? full : pick(0, 0);
   return {
-    roomy: width >= 320, bars: width >= 360, lines,
-    block: left(lines ? one : two) >= 110, sessions: left(usual + SESSIONS) >= 160,
+    roomy: width >= 320, bars: width >= 360, lines, block, models: full.block, sessions: left(usual + SESSIONS) >= 160,
     row: left(31) >= 110,
   };
 }

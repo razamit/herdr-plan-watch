@@ -111,8 +111,8 @@ test("the figures as text", () => {
 
 test("a narrow panel drops words, then bars, and three machines have a line each", () => {
   const fit = (width, height, machines) => blockFit(width, height, machines);
-  assert.deepEqual(fit(368, 860, 2), { roomy: true, bars: true, lines: false, block: true, sessions: true, row: true });
-  assert.deepEqual(fit(280, 860, 4), { roomy: false, bars: false, lines: true, block: true, sessions: true, row: true });
+  assert.deepEqual(fit(368, 860, 2), { roomy: true, bars: true, lines: false, block: true, models: true, sessions: true, row: true });
+  assert.deepEqual(fit(280, 860, 4), { roomy: false, bars: false, lines: true, block: true, models: true, sessions: true, row: true });
   assert.deepEqual([1, 2, 3, 4].map((n) => fit(368, 860, n).lines), [false, false, true, true]);
 });
 
@@ -122,6 +122,15 @@ test("a low panel drops the sessions, then the second lines, then the block", ()
     [[true, false, true], [false, false, true], [false, false, true], [false, true, true], [false, true, true], [false, true, false]]);
   assert.deepEqual([413, 412, 269, 268].map((height) => at(height, 1)), [[true, false, true], [false, false, true], [false, false, true], [false, false, false]]);
   assert.deepEqual([268, 225, 224].map((height) => blockFit(368, height, 1).row), [true, true, false], "its closed row outlasts it");
+});
+
+test("rows of models take their height from the list first, and go before the block does", () => {
+  const at = (height, machines, rows) => { const { sessions, lines, models, block } = blockFit(368, height, machines, rows); return [sessions, lines, models, block].map(Number).join(""); };
+  // One machine: 75 px, and 18 more for each row.
+  assert.deepEqual([449, 448, 305, 304, 269, 268].map((height) => at(height, 1, [2])), ["1011", "0011", "0011", "0001", "0001", "0000"]);
+  // Two: two lines each, then one, then without the models. A row under one line has 2 px more.
+  assert.deepEqual([495, 494, 351, 350, 311, 310, 271, 270].map((height) => at(height, 2, [1, 1])), ["1011", "0011", "0011", "0111", "0111", "0101", "0101", "0100"]);
+  assert.deepEqual([453 + 36 + 2, 453 + 36 + 1].map((height) => at(height, 3, [2, 0, 0])), [at(453, 3, []), at(452, 3, [])]);
 });
 
 test("Linux: Herdr's core under the user's systemd leaves other programs of that systemd to the second look", () => {

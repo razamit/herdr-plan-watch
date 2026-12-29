@@ -1,9 +1,11 @@
 // One reading of a computer's memory and CPU: the script that runs there, and what
 // it printed. The same script serves macOS and Linux, here and on another machine.
+// models.js has the part about models.
 // No herdr or gpui imports, so `node --test` can run it (reading.test.js).
+import { LISTED, MODELS, parseModels } from "./models.js";
 
 // Terminal lists, paths, environments and arguments hold secrets. Only figures,
-// process IDs, program names and valid addresses may leave the script: awk drops the
+// process IDs, program names, model names and valid addresses may leave the script: awk drops the
 // rest inside the pipe, and nothing goes to stderr. It has to run in any POSIX sh and
 // awk (mawk, gawk, busybox), and writes no file.
 const LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
@@ -11,7 +13,8 @@ const LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", pa
 // The live terminals: "address pid created_ms" each, after an "ok". Asking for them each
 // time keeps the process right when a terminal's program was replaced. Without its escaped
 // quotes, every second piece between quotes is a string; a terminal is an object four deep.
-const TERMINALS = String.raw`
+// Below that are its status, the program in front with its arguments, and its records.
+const TERMINALS = String.raw`${LISTED}
   !ok && /"terminals"/ {
     gsub(/\\\\/, ""); gsub(/\\"/, "")
     count = split($0, piece, "\"")
@@ -23,17 +26,31 @@ const TERMINALS = String.raw`
         if (depth == 2) list = key
         if (depth == 4 && value == "") own[key] = piece[i + 1]
         if (depth == 4 && match(value, /^[0-9]+/)) own[key] = substr(value, 1, RLENGTH)
+        if (depth == 4) part = key
+        if (depth == 5) inner = key
+        if (depth == 5 && part == "status" && key == "state") own["status"] = piece[i + 1]
+        if (depth == 5 && part == "status" && key == "app") own["app"] = piece[i + 1]
+        if (depth == 5 && part == "foreground" && key == "pid" && match(value, /^[0-9]+/)) own["claude"] = substr(value, 1, RLENGTH)
+        if (depth == 6 && part == "records" && key == "state" && length(inner) == 17 && inner ~ /^a[0-9a-f]+$/) record[inner] = piece[i + 1]
+      } else if (i > 1 && depth == 6 && part == "foreground" && inner == "argv") {
+        value = piece[i - 1]
+        if (!args++) own["program"] = value
+        if (before == "--model" || before == "-m") own["model"] = value
+        if (value ~ /^--model=/) own["model"] = substr(value, 9)
+        before = value
       }
       for (j = 1; j <= length(text); j++) {
         mark = substr(text, j, 1)
         if (mark == "{" || mark == "[") {
           depth++
           if (depth == 3 && list == "terminals" && !ok) { ok = 1; print "ok" }
-          if (depth == 4) split("", own)
+          if (depth == 4) { split("", own); split("", record); args = 0; before = "" }
         }
         if (mark == "}" || mark == "]") {
-          if (depth == 4 && list == "terminals" && own["state"] == "live" && own["address"] ~ /^t[0-9a-z]+$/ && length(own["address"]) <= 12 && own["pid"] ~ /^[0-9]+$/)
+          if (depth == 4 && list == "terminals" && own["state"] == "live" && own["address"] ~ /^t[0-9a-z]+$/ && length(own["address"]) <= 12 && own["pid"] ~ /^[0-9]+$/) {
             print own["address"], own["pid"], (own["created_ms"] ~ /^[0-9]+$/ ? own["created_ms"] : "-")
+            working(own, record)
+          }
           depth--
         }
       }
@@ -84,6 +101,7 @@ const SCRIPT = String.raw`
   linux() {
     { ls -l /proc/[0-9]*/exe; echo --; printf '%s\n' /proc/[0-9]*; } | awk -v page="$page" -v clock="$clock" '${NAME}${PROC}'
   }
+${MODELS}
   system=$(uname)
   case $system in
     Darwin)
@@ -100,13 +118,17 @@ const SCRIPT = String.raw`
   echo --
   if [ "$system" = Linux ] && [ "$2" = twice ]; then linux; sleep 1; fi
   echo --
-  terminals "$@"
+  list=$(terminals "$@")
+  printf '%s\n' "$list" | sed '/^@/d'
   echo --
   date +%s
   if [ "$system" = Linux ]; then linux; else
     ps -axwwo pid=,ppid=,rss=,%cpu=,etime=,comm= | awk '${NAME}
       match($0, /^ *[0-9]+ +[0-9]+ +[0-9]+ +[0-9.,]+ +[^ ]+ +/) { print $1, $2, $3, $4, $5, name(substr($0, RLENGTH + 1)) }'
   fi
+  echo --
+  models "$list"
+  exit 0
 `;
 
 // `twice`: take two samples of the CPU time on Linux, a second apart, as there is no
@@ -116,11 +138,11 @@ export const readCommand = (twice, session = null) =>
 
 // What the script printed. Throws, without quoting it, when a part is missing.
 // `pids` and `created` are of the live terminals there, plain shells included, by their
-// addresses there. `sample` is for the next reading's `previous`: the CPU time so far.
+// addresses there. `models`: see parseModels, null without that part. `sample` is for the next reading's `previous`: the CPU time so far.
 export function parseReading(text, previous = null) {
   const parts = [[]];
   for (const line of text.split("\n")) if (line === "--") parts.push([]); else parts.at(-1).push(line);
-  const [[head = ""], before = [], [ok, ...live] = [], [at = "", ...lines] = []] = parts;
+  const [[head = ""], before = [], [ok, ...live] = [], [at = "", ...lines] = [], models] = parts;
   const [, system, memory, cores] = /^(Darwin|Linux) (\d+) (\d+)$/.exec(head) ?? [];
   if (!(Number(memory) > 0) || !(Number(cores) > 0) || ok !== "ok" || !/^\d+$/.test(at)) throw new Error("incomplete reading");
   const now = Number(at) * 1000;
@@ -130,7 +152,7 @@ export function parseReading(text, previous = null) {
   if (!processes.length) throw new Error("incomplete reading");
   const found = live.map((line) => /^(t[0-9a-z]{1,11}) (\d+) (\d+|-)$/.exec(line)).filter((k) => Number(k?.[2]) > 0);
   return {
-    memory: Number(memory), cores: Number(cores), processes, sample,
+    memory: Number(memory), cores: Number(cores), processes, sample, models: models ? parseModels(models) : null,
     pids: new Map(found.map(([, address, pid]) => [address, Number(pid)])),
     created: new Map(found.map(([, address, , ms]) => [address, ms === "-" ? null : Number(ms)])),
   };

@@ -30,10 +30,11 @@ const on = (name) => (c) => name === undefined || (c.raw.options.on ?? null) ===
 const readings = (name) => host.calls.filter((c) => c.raw.args?.[2] === "plan-watch-load").filter(on(name));
 const looks = (name) => host.calls.filter((c) => c.raw.args?.[2] === "plan-watch-origin").filter(on(name));
 // `sizes`: address there -> GB. `more`: further lines as ps prints them.
-function printed(sizes, { first = 100, more = [], memory = 128, cores = 18 } = {}) {
+// `models`: the last part of a reading, "t1 - claude-opus-5-6" each.
+function printed(sizes, { first = 100, more = [], memory = 128, cores = 18, models = null } = {}) {
   const live = Object.keys(sizes).map((address, i) => `${address} ${first + i} 0`);
   const lines = Object.values(sizes).map((gb, i) => `${first + i} 1 ${gb * GB_KIB} 18.0 10:00 tool ${i}`);
-  return { code: 0, stderr: "", stdout: [`Darwin ${memory * 1024 ** 3} ${cores}`, "--", "--", "ok", ...live, "--", "1700000000", ...lines, ...more, ""].join("\n") };
+  return { code: 0, stderr: "", stdout: [`Darwin ${memory * 1024 ** 3} ${cores}`, "--", "--", "ok", ...live, "--", "1700000000", ...lines, ...more, ...(models ? ["--", ...models] : []), ""].join("\n") };
 }
 const fails = (call) => call.settle(Promise.reject(new Error("secret")));
 const texts = (el) => (typeof el === "string" ? [el] : el?.elements?.flatMap(texts) ?? []);
@@ -439,4 +440,52 @@ test("a panel too low for the open block has its closed row, which is no button"
   assert.ok(!node(view.render(host.cx), "computer"));
   resize(view, 368, 300);
   assert.ok(block(view).includes("This computer"), "it opens by itself when there is room");
+});
+
+const AGENT = "a0123456789abcdef";
+const after = (said, name) => said.slice(said.indexOf(name));
+
+test("the models at work stand under their machine, here and there, and replace the count of sessions", async () => {
+  connect({ server: "connected" });
+  open(["t1", "t2", "server/t1"], { t2: { status: "done" } });
+  const view = await boot();
+  assert.ok(block(view).includes("1 working"), "nothing was read yet");
+  readings(null)[0].settle(printed({ t1: 1, t2: 1 }, { models: ["t1 - claude-opus-5-6", `t1 ${AGENT} claude-opus-5-6`, `t2 ${AGENT} -`] }));
+  await flush();
+  let said = block(view);
+  assert.deepEqual(after(said, "CPU").slice(2, 6), ["Opus", "2", "Claude", "1"]);
+  assert.equal(said.filter((text) => text === "1 working").length, 1, "the other machine's stays");
+  readings("server")[0].settle(printed({ t1: 1 }, { models: ["t1 - claude-sonnet-5-6"] }));
+  await flush();
+  said = block(view);
+  assert.deepEqual(after(after(said, "server"), "CPU").slice(2, 4), ["Sonnet", "1"]);
+  assert.ok(!said.includes("1 working"));
+  resize(view, 300);
+  assert.ok(block(view).includes("O") && !block(view).includes("Opus"));
+  resize(view, 368, 330);
+  assert.ok(block(view).includes("Opus") && !block(view).includes("Heaviest sessions"));
+  resize(view, 368, 290);
+  assert.ok(!block(view).includes("Opus") && block(view).includes("This computer"), "no room for them");
+});
+
+test("one line each: the models are under it, and a machine where nothing works has none", async () => {
+  connect({ a: "connected", b: "connected" });
+  open(["t1", "a/t1", "b/t1"], { "a/t1": { status: "idle" } });
+  const view = await boot();
+  for (const name of [null, "a", "b"]) readings(name)[0].settle(printed({ t1: 1 }, { models: name === "a" ? [] : ["t1 - claude-fable-5-2"] }));
+  await flush();
+  const said = block(view);
+  assert.equal(said.filter((text) => text === "Fable").length, 2);
+  assert.deepEqual(after(said, "a").slice(0, 5), ["a", "1 open", "~1.0 GB", "1%", "b"]);
+});
+
+test("a reading that fails takes the models with it, and the count is back", async () => {
+  const view = await boot();
+  readings()[0].settle(printed({ t1: 1, t2: 1 }, { models: ["t1 - opus", "t2 - opus"] }));
+  await flush();
+  assert.ok(block(view).includes("Opus") && !block(view).includes("2 working"));
+  await host.advance(VISIBLE_MS);
+  fails(readings()[1]);
+  await flush();
+  assert.ok(!block(view).includes("Opus") && block(view).includes("2 working"));
 });

@@ -36,6 +36,19 @@ Finder from the space list or Files.
   when its title is only the program's name or is shared with another row.
   When another machine is added, the sidebar row of this computer and of every
   connected machine shows its own session count.
+- Under each machine, count what works right now by model: a 12 px icon of the
+  program, the model's family name in muted text and the number, at 11 px in
+  18 px rows that wrap. Count sessions with or without a pane, and sub-agents
+  inside a session, also when the session itself is done. Leave out background
+  shells and all that is done, idle or blocked. Order: Opus, Sonnet, Fable,
+  other Claude models, Claude for an unknown one, Astra, Neon, then other
+  programs by name. A machine where nothing works has no such row. With two
+  lines for a machine, the spinner stays and the count of working sessions
+  goes, unless there are no models to show.
+- Take Claude's model from the last answer in the session's transcript, by its
+  place in the JSON, since a transcript can quote anything. The arguments are
+  only a fallback, as the model can change. Let nothing but a model name that
+  fits a strict pattern out of the script.
 - Use Herdr's theme, muted secondary text and the terminal font for
   limit tags. Full shows a six-pixel bar, percent, countdown and local
   reset time per window. Remaining capacity is green, yellow or red.
@@ -84,9 +97,9 @@ Finder from the space list or Files.
   is not connected, is being read for the first time or could not be read.
   Click a session to focus its pane, or to open its terminal when it has none.
 - Below 320 px the block drops the word "working" and the sessions' CPU, and
-  below 360 px the one-line machines drop their bars. In a low panel the
-  limits come first: the sessions go, then each machine gets one line, then
-  only the closed row is left, without an arrow, and at last it goes too.
+  the models get letters for names. Below 360 px the one-line machines drop
+  their bars. In a low panel the limits come first: the sessions go, then each
+  machine gets one line, then the models go, then only the closed row is left, without an arrow, and at last it goes too.
 - Hover a local space or Files row for its open button. Open folders
   in Finder, reveal app bundles and open files in their default apps.
   The Files header opens the current folder. Clicking a row expands

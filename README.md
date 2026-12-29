@@ -26,6 +26,13 @@ the program that holds most of it. Click a session to go to it. Its space
 is shown when the title alone does not tell sessions apart. With another
 machine added, each connected machine's row in the sidebar has its count too.
 
+Under each computer is how many of each model are working right now, such as
+Opus 15, Astra 2 and Neon 1. It counts sessions, helpers in a terminal of
+their own and sub-agents inside a session. What is done, idle or waiting for
+you does not count, and neither do background shells. A Claude session whose
+model cannot be found shows as Claude, another program without a known model
+by its own name.
+
 Click a provider's title row in the Full view, or the memory and CPU title
 in either view, to close that part. Its key figures stay on one row, and
 Usage remembers what you closed.
@@ -252,10 +259,15 @@ that has no file.
   and writes nothing there. It asks `hc connect` for the terminals and reads
   the processes with `ps`, on Linux from `/proc`. A second script looks for
   `HC_TERMINAL_ID`, which Herdr sets in its terminals, in the environment of
-  processes that no longer have a parent in one. Terminal lists,
-  environments and arguments can hold secrets, so they are filtered on the
-  machine they are on, in the same pipe. Only figures, process IDs, program
-  names and terminal addresses reach the mod, and it saves none of them.
+  processes that no longer have a parent in one. For the models at work, the
+  first script takes the `--model` argument of Codex and Antigravity. For
+  Claude Code it reads the session's ID in `~/.claude/sessions` and the last
+  128 KB of the transcripts of working sessions and sub-agents, for the
+  model field of the last answer. Terminal lists, environments, arguments
+  and transcripts can hold secrets, so they are filtered on the machine they
+  are on, before anything is printed. Only figures, process IDs, program
+  names, model names, terminal addresses and sub-agent IDs reach the mod,
+  and it saves none of them.
 - For OpenCode Go without `OPENCODE_GO_COOKIE`, usagebar may import a
   Chromium session and run macOS `security` to read a Keychain password.
   With `USAGEBAR_ENABLE_GROK_RPC=1`, it can run `grok agent stdio` as a

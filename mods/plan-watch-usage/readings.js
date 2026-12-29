@@ -6,6 +6,7 @@ import { openSessions } from "./sessions.js";
 import { readCommand, parseReading } from "./reading.js";
 import { measure, unplaced, summarizeLoad } from "./load.js";
 import { lookUp, parseOrigins } from "./origin.js";
+import { keepModels, workingModels } from "./models.js";
 
 const READ_TIMEOUT_MS = 10000, LOOK_TIMEOUT_MS = 5000;
 // herdr ends a program that takes longer. One that still hasn't ended by then is given up.
@@ -30,7 +31,8 @@ export default class Readings {
     return [{ name: null, connected: true, session: null }, ...others].map((m) => {
       const open = m.connected ? openSessions(agents(), terminals(), m.name) : [];
       const own = this.known.get(m.name);
-      return { ...m, open, failed: Boolean(own?.failed), total: own?.memory ?? 0, load: summarizeLoad(open, own?.usage ?? new Map(), own?.memory ?? 0) };
+      const models = own?.failed ? null : workingModels(open, own?.models);
+      return { ...m, open, models, failed: Boolean(own?.failed), total: own?.memory ?? 0, load: summarizeLoad(open, own?.usage ?? new Map(), own?.memory ?? 0) };
     });
   }
 
@@ -86,7 +88,7 @@ export default class Readings {
 
   readOne({ name, open, session }, cx) {
     if (!open.length) return;
-    if (!this.known.has(name)) this.known.set(name, { session, usage: new Map(), memory: 0, failed: false, at: -Infinity, run: null, sample: null, sampledAt: -Infinity });
+    if (!this.known.has(name)) this.known.set(name, { session, usage: new Map(), models: null, memory: 0, failed: false, at: -Infinity, run: null, sample: null, sampledAt: -Infinity });
     const own = this.known.get(name);
     if (own.run) {
       if (Date.now() - own.at < GIVE_UP_MS) return;
@@ -112,6 +114,8 @@ export default class Readings {
         const origins = await this.origins(name, unplaced(reading, addresses));
         if (!wanted()) return;
         own.usage = new Map([...measure(reading, addresses, origins)].map(([address, use]) => [prefix + address, use]));
+        const models = reading.models && new Map([...reading.models].map(([address, m]) => [prefix + address, m]));
+        own.models = models && keepModels(models, own.models);
         own.memory = reading.memory;
         own.failed = false;
       } catch {
