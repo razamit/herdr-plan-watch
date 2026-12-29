@@ -27,9 +27,35 @@ export const LISTED = String.raw`${MODEL}
 // the model of every answer. Only the end of a transcript is read, once.
 const TAIL = 131072;
 
+// When each of these processes started, in seconds: " pid=start" each. macOS gives the
+// time it has run, Linux the ticks since the machine started.
+const STARTS = String.raw`
+  starts() {
+    now=$(date +%s)
+    if [ "$system" = Linux ]; then
+      awk -v pids="$1" -v now="$now" -v clock="$clock" 'BEGIN {
+        getline line < "/proc/uptime"; split(line, up, " ")
+        count = split(pids, pid, ",")
+        for (i = 1; i <= count; i++) {
+          file = "/proc/" pid[i] "/stat"; line = ""
+          while ((getline part < file) > 0) line = line " " part
+          close(file)
+          if (clock > 0 && match(line, /^ [0-9]+ \(.*\) /) && split(substr(line, RLENGTH + 1), field, " ") >= 20)
+            printf " %s=%.0f", pid[i], now - (up[1] - field[20] / clock)
+        }
+      }'
+    else
+      ps -o pid=,etime= -p "$1" | awk -v now="$now" '$2 ~ /^[0-9:-]+$/ {
+        n = split($2, part, /[-:]/)
+        printf " %s=%.0f", $1, now - part[n] - 60 * part[n - 1] - 3600 * part[n - 2] - 86400 * part[n - 3]
+      }'
+    fi
+  }`;
+
 // The last answer's model. A transcript holds all that was said, also text that looks like
 // this and tools with a model of their own: only the model field of an answer's message
-// counts, found by its place in a line that is whole.
+// counts, found by its place in a line that is whole. Headers start with "@", and every
+// line of a transcript with a space. All that is printed has to fit its pattern here.
 const ANSWER = String.raw`${MODEL}
   function answer(line,  piece, count, i, j, text, value, mark, depth, key, type, id) {
     gsub(/\\\\/, "", line); gsub(/\\"/, "", line)
@@ -55,27 +81,40 @@ const ANSWER = String.raw`${MODEL}
     return depth == 0 && type == "assistant" ? model(id) : "-"
   }
   function done(  found) {
-    if (address == "") return
+    if (address !~ /^t[0-9a-z]+$/ || length(address) > 12) return
+    if (record != "-" && (record !~ /^a[0-9a-f]+$/ || length(record) != 17)) return
     found = "-"
     while (lines > 0 && found == "-") found = answer(line[lines--])
-    print address, record, (found == "-" ? asked : found)
+    print address, record, (found == "-" ? model(asked) : found)
   }
-  /^@ t[0-9a-z]+ (-|a[0-9a-f]+) [^ ]+$/ { done(); address = $2; record = $3; asked = $4; lines = 0; next }
-  /^[{]/ && /"assistant"/ && /"model"/ { line[++lines] = $0 }
+  /^@/ { done(); address = $2; record = $3; asked = $4; lines = 0; next }
+  /^ [{]/ && /"assistant"/ && /"model"/ { line[++lines] = substr($0, 2) }
   END { done() }`;
 
 // models "<what LISTED printed>": "address record model" each, "-" for an unknown model.
-export const MODELS = String.raw`
+// A file on a process with this ID that ran before is left alone: it was made before this
+// one started. Whole seconds and two clocks can differ a little. The first line of a
+// transcript's end is dropped, as it is cut, or the first of the session, which is no answer.
+export const MODELS = String.raw`${STARTS}
   models() {
     claude=${"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"}
     last=
+    pids=$(printf '%s\n' "$1" | awk '$1 == "@" && $4 != "-" && !seen[$4]++ { printf "%s%s", comma, $4; comma = "," }')
+    began=
+    [ -z "$pids" ] || began="$(starts "$pids") "
     printf '%s\n' "$1" | while read -r mark address record pid asked; do
       [ "$mark" = @ ] || continue
-      printf '\n@ %s %s %s\n' "$address" "$record" "$asked"
+      printf '@ %s %s %s\n' "$address" "$record" "$asked"
       [ "$pid" != - ] || continue
       if [ "$pid" != "$last" ]; then
         last=$pid; base=; about=
         [ -r "$claude/sessions/$pid.json" ] && while IFS= read -r text || [ -n "$text" ]; do about=$about$text; done < "$claude/sessions/$pid.json"
+        start=${"${began#* $pid=}"}
+        [ "$start" != "$began" ] || start=
+        start=${"${start%% *}"}
+        made=${"${about#*\\\"startedAt\\\":}"}
+        made=${"${made# }"}; made=${"${made%%[!0-9]*}"}; made=${"${made%???}"}
+        if [ -z "$start" ] || [ -z "$made" ] || ! [ "$made" -ge $((start - 5)) ]; then about=; fi
         id=${"${about#*\\\"sessionId\\\":}"}
         [ "$id" != "$about" ] || id=
         id=${"${id#*\\\"}"}; id=${"${id%%\\\"*}"}
@@ -88,7 +127,7 @@ export const MODELS = String.raw`
       fi
       [ -n "$base" ] || continue
       if [ "$record" = - ]; then file=$base.jsonl; else file=$base/subagents/agent-$record.jsonl; fi
-      [ -r "$file" ] && tail -c ${TAIL} "$file"
+      [ -r "$file" ] && { tail -c ${TAIL} "$file" | sed '1d;s/^/ /'; echo; }
     done | awk '${ANSWER}'
   }`;
 
@@ -107,12 +146,21 @@ export function parseModels(lines) {
 }
 const LINE = new RegExp(`^(t[0-9a-z]{1,11}) (-|a[0-9a-f]{16}) (-|${ID})$`);
 
-// The new reading, with the last known model of the sessions that aren't working now: they
-// have it at once when they start again.
-export const keepModels = (models, before) => new Map([
-  ...[...(before ?? [])].filter(([address]) => !models.get(address)?.working).map(([address, { model }]) => [address, { working: false, model, agents: models.get(address)?.agents ?? [] }]),
-  ...[...models].filter(([address, own]) => own.working || !before?.has(address)),
-]);
+const programKey = (program) => program?.key ?? program?.name ?? null;
+
+// The new reading for the sessions open now, with the last known model of those that aren't
+// working: they have it at once when they start again. Another program in the same terminal
+// starts anew.
+export function keepModels(models, before, open) {
+  const kept = new Map();
+  for (const { address, program: runs } of open) {
+    const program = programKey(runs), now = models.get(address), old = before?.get(address);
+    const last = old?.program === program ? old.model : null;
+    if (now?.working) kept.set(address, { ...now, program });
+    else if (now || last) kept.set(address, { working: false, model: last, agents: now?.agents ?? [], program });
+  }
+  return kept;
+}
 
 const FIRST = ["Opus", "Sonnet", "Fable"], OTHERS = ["Claude", "Astra", "Neon"];
 const isClaude = (program) => program?.key === "claude" || /^claude\b/i.test(program?.name ?? "");
@@ -130,7 +178,7 @@ export function modelName(id, program) {
 }
 
 // How many of each model work in these open sessions: [{ name, count, program }]. Herdr
-// says which sessions work now, `models` which model each has, and their sub-agents. A
+// says which sessions work now, `models` (keepModels) which model each has, and their sub-agents. A
 // session can be done while its sub-agents go on. Null until there is a reading.
 export function workingModels(open, models) {
   if (!models) return null;
@@ -143,7 +191,7 @@ export function workingModels(open, models) {
     found.get(name).count += 1;
   };
   for (const s of open) {
-    const own = models.get(s.address);
+    const known = models.get(s.address), own = known?.program === programKey(s.program) ? known : null;
     if (s.status === "working") add(own?.model, s.program);
     for (const id of own?.agents ?? []) add(id, s.program);
   }

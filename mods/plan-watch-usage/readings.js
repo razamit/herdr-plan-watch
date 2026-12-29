@@ -110,12 +110,13 @@ export default class Readings {
         own.sampledAt = Date.now();
         // A machine's own terminals have bare addresses there: "server/t4" here is "t4".
         const prefix = name === null ? "" : `${name}/`;
-        const addresses = openSessions(agents(), terminals(), name).map((s) => s.address.slice(prefix.length));
+        const open = openSessions(agents(), terminals(), name);
+        const addresses = open.map((s) => s.address.slice(prefix.length));
         const origins = await this.origins(name, unplaced(reading, addresses));
         if (!wanted()) return;
         own.usage = new Map([...measure(reading, addresses, origins)].map(([address, use]) => [prefix + address, use]));
         const models = reading.models && new Map([...reading.models].map(([address, m]) => [prefix + address, m]));
-        own.models = models && keepModels(models, own.models);
+        own.models = models && keepModels(models, own.models, open);
         own.memory = reading.memory;
         own.failed = false;
       } catch {
