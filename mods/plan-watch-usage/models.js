@@ -12,14 +12,16 @@ const MODEL = String.raw`
 
 // Of the terminal list (reading.js), for each session or sub-agent that is working:
 // "@ address record pid model". `record` is "-" for the session itself. `pid` is Claude
-// Code's, "-" for another program, which has its model in its arguments. A sub-agent has
-// "a" and 16 digits as its record; the other records, such as shells, don't count.
+// Code's, "codex" and its ID for Codex, "-" for another program, which has its model only in
+// its arguments. A sub-agent has "a" and 16 digits as its record; the other records, such as
+// shells, don't count.
 export const LISTED = String.raw`${MODEL}
-  function working(own, record,  id, asked, pid) {
+  function working(own, record,  id, asked, pid, codex) {
     asked = model(own["model"])
     pid = own["app"] ~ /^claude/ || own["program"] ~ /(^|\/)claude$/ ? own["claude"] : "-"
     if (pid !~ /^[0-9]+$/) pid = "-"
-    if (own["status"] == "working") print "@", own["address"], "-", pid, asked
+    codex = own["app"] ~ /^codex/ || own["program"] ~ /(^|\/)codex$/
+    if (own["status"] == "working") print "@", own["address"], "-", (pid == "-" && codex && own["claude"] ~ /^[0-9]+$/ ? "codex" own["claude"] : pid), asked
     for (id in record) if (record[id] == "working") print "@", own["address"], id, pid, (pid == "-" ? asked : "-")
   }`;
 
@@ -53,58 +55,119 @@ const STARTS = String.raw`
     fi
   }`;
 
-// The last answer's model. A transcript holds all that was said, also text that looks like
-// this and tools with a model of their own: only the model field of an answer's message
-// counts, found by its place in a line that is whole. Headers start with "@", and every
-// line of a transcript with a space. All that is printed has to fit its pattern here.
-// With `again`, a Claude session or sub-agent without an answer is printed as LISTED did.
-const ANSWER = String.raw`${MODEL}
-  function answer(line,  piece, count, i, j, text, value, mark, depth, key, type, id) {
+// Whether a line is one whole JSON object. `said` gets its fields and those one level down,
+// strings as they are and other values with a ":" in front. Without its escaped quotes,
+// every second piece between quotes is a string, so text that looks like a field is none.
+const WHOLE = String.raw`
+  function whole(line,  piece, count, i, j, text, value, mark, depth, key) {
+    split("", said)
     gsub(/\\\\/, "", line); gsub(/\\"/, "", line)
     count = split(line, piece, "\"")
     for (i = 1; i <= count; i += 2) {
       text = piece[i]
       if (i > 1 && text ~ /^ *:/) {
         value = text; sub(/^ *: */, "", value)
-        if (depth == 1) {
-          key = piece[i - 1]
-          if (key == "type") type = piece[i + 1]
-          if (key == "isSidechain" && value ~ /^true/ && record == "-") return "-"
-        }
-        if (depth == 2 && key == "message" && piece[i - 1] == "model" && value == "") id = piece[i + 1]
+        value = value == "" ? piece[i + 1] : ":" value
+        if (depth == 1) { key = piece[i - 1]; said[key] = value }
+        if (depth == 2) said[key, piece[i - 1]] = value
       }
       gsub(/[^][{}]/, "", text)
       for (j = 1; j <= length(text); j++) {
         mark = substr(text, j, 1)
         depth += mark == "{" || mark == "[" ? 1 : -1
-        if (depth < 1 && (i < count || j < length(text))) return "-"
+        if (depth < 1 && (i < count || j < length(text))) return 0
       }
     }
-    return depth == 0 && type == "assistant" ? model(id) : "-"
+    return depth == 0
+  }`;
+
+// The last answer's model, or that of Codex's last turn. A transcript holds all that was
+// said, also text that looks like this and tools with a model of their own: only the model
+// field of an answer's message or a turn's record counts, found by its place in a line that
+// is whole. Headers start with "@", and every line of a transcript with a space. All that is
+// printed has to fit its pattern here. With `again`, a session or sub-agent without a model
+// is printed as LISTED did. An older turn doesn't stand in for one with a strange model.
+const ANSWER = String.raw`${MODEL}${WHOLE}
+  function answer(line) {
+    if (!whole(line)) return "-"
+    if (codex) {
+      if (said["type"] != "turn_context") return "-"
+      lines = 0
+      return model(said["payload", "model"])
+    }
+    if (record == "-" && said["isSidechain"] ~ /^:true/) return "-"
+    return said["type"] == "assistant" ? model(said["message", "model"]) : "-"
   }
   function done(  found) {
     if (address !~ /^t[0-9a-z]+$/ || length(address) > 12) return
     if (record != "-" && (record !~ /^a[0-9a-f]+$/ || length(record) != 17)) return
     found = "-"
     while (lines > 0 && found == "-") found = answer(line[lines--])
-    if (again && found == "-" && pid ~ /^[0-9]+$/) print "@", address, record, pid, model(asked)
+    if (again && found == "-" && pid ~ /^(codex)?[0-9]+$/) print "@", address, record, pid, model(asked)
     else print address, record, (found == "-" ? model(asked) : found)
   }
-  /^@/ { done(); address = $2; record = $3; pid = $4; asked = $5; lines = 0; next }
-  /^ [{]/ && /"assistant"/ && /"model"/ { line[++lines] = substr($0, 2) }
+  /^@/ { done(); address = $2; record = $3; pid = $4; asked = $5; codex = pid ~ /^codex/; lines = 0; next }
+  /^ [{]/ && (codex ? /"turn_context"/ : /"assistant"/) && /"model"/ { line[++lines] = substr($0, 2) }
   END { done() }`;
+
+// Codex keeps the logs of its session open, also those of its internal reviewers, which have
+// a model of their own. The first record of a log says whose it is.
+const OWN = String.raw`${WHOLE}
+  NR == 1 {
+    own = whole($0) && said["type"] == "session_meta" && said["payload", "source"] == "cli"
+    if (("payload", "thread_source") in said && said["payload", "thread_source"] != "user") own = 0
+    exit
+  }
+  END { exit !own }`;
+
+// "codex<pid> file" for the log of each of these processes, given with commas between: the
+// one written last, when there are more. Linux has the open files in /proc, printed here as
+// lsof does. An lsof that hangs is ended after 3 seconds, and its models stay unknown.
+const LOGS = String.raw`
+  opened() {
+    if [ "$system" = Linux ]; then
+      for pid in $(printf '%s\n' "$1" | tr , ' '); do
+        echo "p$pid"
+        ls -l "/proc/$pid/fd" | sed -n 's/^.* -> /n/p'
+      done
+    else
+      lsof -a -w -n -P -p "$1" -Fn &
+      job=$!
+      ( trap 'kill $nap; exit' TERM; sleep 3 & nap=$!; wait $nap; kill -9 $job ) >/dev/null &
+      guard=$!
+      wait $job
+      kill $guard
+    fi
+  }
+  logs() {
+    opened "$1" | while IFS= read -r text; do
+      case $text in
+        p*) pid=${"${text#p}"}; best= ;;
+        n/*/sessions/*/rollout-*.jsonl)
+          file=${"${text#n}"}
+          [ -r "$file" ] || continue
+          if [ -n "$best" ] && ! [ "$file" -nt "$best" ]; then continue; fi
+          awk '${OWN}' < "$file" || continue
+          best=$file
+          printf 'codex%s %s\n' "$pid" "$file" ;;
+      esac
+    done
+  }`;
 
 // models "<what LISTED printed>": "address record model" each, "-" for an unknown model.
 // `ends` does it for the last bytes of the transcripts, as many as its second argument.
 // A file on a process with this ID that ran before is left alone: it was made before this
 // one started. Whole seconds and two clocks can differ a little. The first line of a
 // transcript's end is dropped, as it is cut, or the first of the session, which is no answer.
-export const MODELS = String.raw`${STARTS}
+export const MODELS = String.raw`${STARTS}${LOGS}
   models() {
     claude=${"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"}
-    pids=$(printf '%s\n' "$1" | awk '$1 == "@" && $4 != "-" && !seen[$4]++ { printf "%s%s", comma, $4; comma = "," }')
+    pids=$(printf '%s\n' "$1" | awk '$1 == "@" && $4 ~ /^[0-9]+$/ && !seen[$4]++ { printf "%s%s", comma, $4; comma = "," }')
     began=
     [ -z "$pids" ] || began="$(starts "$pids") "
+    pids=$(printf '%s\n' "$1" | awk '$1 == "@" && sub(/^codex/, "", $4) && !seen[$4]++ { printf "%s%s", comma, $4; comma = "," }')
+    logs=
+    [ -z "$pids" ] || logs=$(logs "$pids")
     near=$(ends "$1" ${TAIL} 1)
     case $near in
       *@*)
@@ -118,7 +181,13 @@ export const MODELS = String.raw`${STARTS}
     printf '%s\n' "$1" | while read -r mark address record pid asked; do
       [ "$mark" = @ ] || continue
       printf '@ %s %s %s %s\n' "$address" "$record" "$pid" "$asked"
-      [ "$pid" != - ] || continue
+      case $pid in
+        -) continue ;;
+        codex*)
+          file=$(printf '%s\n' "$logs" | sed -n "s/^$pid //p" | tail -n 1)
+          [ -r "$file" ] && { tail -c "$2" "$file" | sed '1d;s/^/ /'; echo; }
+          continue ;;
+      esac
       if [ "$pid" != "$last" ]; then
         last=$pid; base=; about=
         [ -r "$claude/sessions/$pid.json" ] && while IFS= read -r text || [ -n "$text" ]; do about=$about$text; done < "$claude/sessions/$pid.json"

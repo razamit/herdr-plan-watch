@@ -263,10 +263,14 @@ that has no file.
   first script takes the `--model` argument of Codex and Antigravity. For
   Claude Code it reads the session's ID in `~/.claude/sessions` and the last
   128 KB of the transcripts of working sessions and sub-agents, for the
-  model field of the last answer. Where those hold no answer, it reads the
-  last 1 MB. Terminal lists, environments, arguments
-  and transcripts can hold secrets, so they are filtered on the machine they
-  are on, before anything is printed. Only figures, process IDs, program
+  model field of the last answer. For Codex it finds the session's log among
+  the files that a working Codex has open, with `lsof` on macOS and in
+  `/proc` on Linux. It reads the log's first line, to leave out Codex's
+  internal reviewers, and its last 128 KB, for the model of the last turn,
+  which counts before the argument. Where those 128 KB hold no model, it
+  reads the last 1 MB. Terminal lists, environments, arguments,
+  transcripts and logs can hold secrets, so they are filtered on the machine
+  they are on, before anything is printed. Only figures, process IDs, program
   names, model names, terminal addresses and sub-agent IDs reach the mod,
   and it saves none of them.
 - For OpenCode Go without `OPENCODE_GO_COOKIE`, usagebar may import a

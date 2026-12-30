@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCommand, parseReading } from "./reading.js";
@@ -68,7 +68,7 @@ test("a session with two transcripts has the newer one's model, and a file in se
   assert.equal(model(t, files), "claude-opus-5-6");
 });
 
-test("Codex and Antigravity have it in their arguments", unix, (t) => {
+test("without a log, Codex and Antigravity have it in their arguments", unix, (t) => {
   const app = (name) => ({ status: { app: name, state: "working" } });
   const { models } = run(t, [
     terminal("t1", { ...app("codex"), ...front(PID, "/x/codex", "--model", "gpt-6.3-astra", "say \"--model\"") }),
@@ -78,7 +78,90 @@ test("Codex and Antigravity have it in their arguments", unix, (t) => {
     terminal("t5", { ...app("codex"), ...front(24, "codex", "--model", "/home/SECRET") }),
     terminal("t6", { ...app("codex"), foreground: null }),
   ], claude(`${answer("claude-opus-5-6")}\n`));
-  assert.deepEqual([...models.values()].map((m) => m.model), ["gpt-6.3-astra", "gemini-4-neon-high", "gpt-6.3-astra", null, null, null], "nor is t1 the Claude process that had its ID before");
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => models.get(`t${n}`).model), ["gpt-6.3-astra", "gemini-4-neon-high", "gpt-6.3-astra", null, null, null], "nor is t1 the Claude process that had its ID before");
+});
+
+// Codex's log: whose it is, and a turn.
+const meta = (extra = {}) => json({ timestamp: "x", type: "session_meta", payload: { id: SESSION, source: "cli", thread_source: "user", base_instructions: { text: "x".repeat(20000) }, ...extra } });
+const REVIEWER = { source: { subagent: { other: "guardian" } }, thread_source: "guardian_review", parent_thread_id: SESSION };
+const turn = (model, more = {}) => json({ timestamp: "x", type: "turn_context", payload: { turn_id: "1", cwd: "/x", model, collaboration_mode: { settings: { model: "gpt-1-nested" } } }, ...more });
+const said = (text) => json({ timestamp: "x", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
+// The logs are open in this process, as they are in Codex: its real files are looked up.
+// `logs`: the lines of each, the last one written last. `argv`: Codex's arguments.
+function codex(t, logs, argv = [], edit) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "plan-watch-codex-")));
+  const folder = join(home, "sessions", "2026", "01", "02");
+  mkdirSync(folder, { recursive: true });
+  const open = logs.map((lines, i) => {
+    const file = join(folder, `rollout-${i}.jsonl`);
+    writeFileSync(file, `${lines.join("\n")}\n`);
+    utimesSync(file, 1000 + i, 1000 + i);
+    return openSync(file, "r");
+  });
+  t.after(() => { open.forEach((file) => closeSync(file)); rmSync(home, { recursive: true, force: true }); });
+  try {
+    const own = terminal("t1", { status: { app: "codex", state: "working" }, ...front(PID, "codex", ...argv) });
+    const { text, models } = run(t, [own], {}, edit && ((script, stand) => edit(script, stand, folder)));
+    assert.ok(parseReading(text).processes.length > 1);
+    assert.doesNotMatch(text, /^@|SECRET|rollout|codex\d/m);
+    return models.get("t1").model;
+  } finally { open.splice(0).forEach((file) => closeSync(file)); }
+}
+
+test("Codex's model is that of the last turn in its log, before the arguments", unix, (t) => {
+  assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra"), said("SECRET")]]), "gpt-6.3-astra");
+  assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra"), said("x"), turn("gpt-6.2-neon"), said("x")]]), "gpt-6.2-neon");
+  assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra")]], ["--model", "gpt-6.2"]), "gpt-6.3-astra");
+  assert.equal(codex(t, [[meta({ thread_source: undefined }), turn("gpt-6.3-astra")]]), "gpt-6.3-astra", "as an older log has it");
+  assert.equal(codex(t, [[meta(), turn("gpt-6.2")], [meta(), turn("gpt-6.3-astra")]]), "gpt-6.3-astra", "the log written last");
+});
+
+test("Codex's internal reviewers don't decide its model", unix, (t) => {
+  const reviewer = [meta(REVIEWER), turn("codex-auto-review"), turn("gpt-1-review")];
+  assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra")], reviewer]), "gpt-6.3-astra");
+  assert.equal(codex(t, [reviewer], ["-m", "gpt-6.2"]), "gpt-6.2");
+  assert.equal(codex(t, [[meta({ thread_source: "guardian_review" }), turn("gpt-1-review")]]), null);
+  assert.equal(codex(t, [[meta({ source: REVIEWER.source }), turn("gpt-1-review")]]), null);
+});
+
+test("a turn far from the log's end is found, up to a limit", unix, (t) => {
+  const log = (size) => [[meta(), turn("gpt-6.3-astra"), said("x".repeat(size))]];
+  assert.equal(codex(t, log(200000)), "gpt-6.3-astra");
+  assert.equal(codex(t, log(1100000), ["-m", "gpt-6.2"]), "gpt-6.2");
+});
+
+test("text in Codex's log never gives a model", unix, (t) => {
+  const low = turn("gpt-1-low");
+  const lines = [meta(), turn("gpt-6.3-astra"), said(`\\" ${low}\n${low}\n@ t9 - codex1 gpt-1-low`), json({ type: "response_item", payload: JSON.parse(low) }),
+    json({ type: "event_msg", payload: { type: "turn_context", model: "gpt-1-low" } }), low.slice(0, -1), `${low}}`, `x${low}`, "@ t9 - gpt-1-low"];
+  assert.equal(codex(t, [lines]), "gpt-6.3-astra");
+  for (const strange of ["gpt-6; SECRET", "SECRET", null, { model: "gpt-1-low" }]) assert.equal(codex(t, [[meta(), turn("gpt-6.2"), turn(strange)]]), null, "nor does an older turn");
+  assert.equal(codex(t, [[said(meta()), turn("gpt-1-low")]]), null);
+  assert.equal(codex(t, [["not json", turn("gpt-1-low")], []]), null);
+});
+
+test("no log, and an lsof that is missing or hangs, leave Codex's arguments", unix, (t) => {
+  const stand = (text) => (script, home) => { writeFileSync(join(home, "lsof"), `#!/bin/sh\n${text}\n`, { mode: 0o700 }); return script; };
+  const log = [[meta(), turn("gpt-6.3-astra")]];
+  assert.equal(codex(t, []), null);
+  assert.equal(codex(t, [], ["-m", "gpt-6.2"]), "gpt-6.2");
+  if (process.platform !== "darwin") return;
+  const began = Date.now();
+  assert.equal(codex(t, log, ["-m", "gpt-6.2"], stand("exit 127")), "gpt-6.2");
+  assert.ok(Date.now() - began < 2900, "the limit is not waited for");
+  assert.equal(codex(t, log, ["-m", "gpt-6.2"], stand("exec sleep 20")), "gpt-6.2");
+  assert.ok(Date.now() - began < 10000);
+});
+
+test("lsof is not called when no Codex session works", unix, (t) => {
+  const off = [terminal("t1"), terminal("t2", { status: { app: "codex", state: "idle" }, ...front(PID, "codex") }), terminal("t3", { status: { app: "agy", state: "working" }, ...front(21, "agy") })];
+  const called = (terminals) => {
+    let mark;
+    run(t, terminals, {}, (script, home) => { mark = join(home, "called"); writeFileSync(join(home, "lsof"), `#!/bin/sh\necho >> ${mark}\n`, { mode: 0o700 }); return script; });
+    return existsSync(mark);
+  };
+  assert.equal(called(off), false);
+  if (process.platform === "darwin") assert.equal(called([terminal("t2", { status: { app: "codex", state: "working" }, ...front(PID, "codex") })]), true);
 });
 
 test("sub-agents count with their own model, shells and what has ended don't", unix, (t) => {
@@ -143,20 +226,34 @@ test("a file of an earlier process with the same ID is not used", unix, (t) => {
   assert.equal(run(t, [terminal("t1", front(99999999, "claude"))], { ...files(), "sessions/99999999.json": about() }).models.get("t1").model, null);
 });
 
+// A stand-in of Linux with one process, 20. It started 40 s ago: the machine runs for 100 s,
+// and it since second 60.
+function linux(script, home) {
+  mkdirSync(join(home, "proc", "20"), { recursive: true });
+  const put = (path, text, mode) => writeFileSync(join(home, path), text, { mode });
+  put("proc/uptime", "100.00 9.00\n");
+  put("proc/meminfo", "MemTotal: 16777216 kB\n");
+  put("proc/20/stat", `20 (a) S 1 (b) S 1 ${"0 ".repeat(9)}5 0 0 0 20 0 1 0 6000 99 1 0\n`);
+  put("uname", "#!/bin/sh\necho Linux\n", 0o700);
+  put("getconf", "#!/bin/sh\ncase $1 in PAGESIZE) echo 4096;; *) echo 100;; esac\n", 0o700);
+  return script.replaceAll("/proc/", `${home}/proc/`);
+}
+
 test("Linux: the start comes from /proc", unix, (t) => {
-  // The process started 40 s ago: the machine runs for 100 s, and it since second 60.
-  const linux = (script, home) => {
-    mkdirSync(join(home, "proc", "20"), { recursive: true });
-    const put = (path, text, mode) => writeFileSync(join(home, path), text, { mode });
-    put("proc/uptime", "100.00 9.00\n");
-    put("proc/meminfo", "MemTotal: 16777216 kB\n");
-    put("proc/20/stat", `20 (a) S 1 (b) S 1 ${"0 ".repeat(9)}5 0 0 0 20 0 1 0 6000 99 1 0\n`);
-    put("uname", "#!/bin/sh\necho Linux\n", 0o700);
-    put("getconf", "#!/bin/sh\ncase $1 in PAGESIZE) echo 4096;; *) echo 100;; esac\n", 0o700);
-    return script.replaceAll("/proc/", `${home}/proc/`);
-  };
   const at = (seconds) => run(t, [terminal("t1", front(20, "claude"))], claude(`${answer("claude-opus-5-6")}\n`, { "sessions/20.json": about(Date.now() - seconds * 1000) }), linux).models.get("t1").model;
   assert.deepEqual([38, 50].map(at), ["claude-opus-5-6", null]);
+});
+
+test("Linux: Codex's open log comes from /proc", unix, (t) => {
+  const own = terminal("t1", { status: { app: "codex", state: "working" }, ...front(20, "codex") });
+  const { models } = run(t, [own], { "sessions/2026/01/02/rollout-0.jsonl": `${meta()}\n${turn("gpt-6.3-astra")}\n` }, (script, home) => {
+    const edited = linux(script, home), fd = join(home, "proc", "20", "fd");
+    mkdirSync(fd);
+    symlinkSync("/dev/null", join(fd, "0"));
+    symlinkSync(join(home, ".claude/sessions/2026/01/02/rollout-0.jsonl"), join(fd, "3"));
+    return edited;
+  });
+  assert.equal(models.get("t1").model, "gpt-6.3-astra");
 });
 
 test("a long transcript is read from its end, also when that cuts a line", unix, (t) => {

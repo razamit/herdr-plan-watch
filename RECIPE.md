@@ -50,8 +50,14 @@ Finder from the space list or Files.
   128 KB, and the last 1 MB only when those hold no answer, as one line can be
   longer than 128 KB. The arguments are only a fallback, as the model can
   change. A working session whose model can't be read keeps the last one known
-  for the same program in that terminal. Let nothing but a model name that
-  fits a strict pattern out of the script.
+  for the same program in that terminal.
+- Take Codex's model the same way from the last `turn_context` record in the
+  session's log. The Codex process keeps its log open, so find it with `lsof`
+  on macOS and in `/proc/<pid>/fd` on Linux, and only while Codex works. Limit
+  the time `lsof` gets. Internal reviewer sessions are open there too: use only
+  a log whose first record has the source `cli` and, where given, the thread
+  source `user`. Without a log, use the argument.
+- Let nothing but a model name that fits a strict pattern out of the script.
 - Use Herdr's theme, muted secondary text and the terminal font for
   limit tags. Full shows a six-pixel bar, percent, countdown and local
   reset time per window. Remaining capacity is green, yellow or red.
