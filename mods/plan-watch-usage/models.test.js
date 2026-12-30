@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCommand, parseReading } from "./reading.js";
@@ -32,7 +32,7 @@ function run(t, terminals, files = {}, edit = (script) => script) {
   writeFileSync(join(home, "hc"), `#!/bin/sh\nread -r request\ncat ${home}/list\n`, { mode: 0o700 });
   const { command, args } = readCommand(false);
   const script = edit(args[1], home).replace('PATH="/usr/bin', `PATH="${home}:/usr/bin`);
-  const text = execFileSync(command, ["-c", script, ...args.slice(2)], { env: { HOME: home, PATH: home }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const text = execFileSync(command, ["-c", script, ...args.slice(2)], { env: { HOME: home, PATH: home }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20000 });
   return { text, models: parseReading(text).models };
 }
 const about = (startedAt = Date.now()) => json({ pid: PID, sessionId: SESSION, cwd: "/x", startedAt });
@@ -87,15 +87,16 @@ const REVIEWER = { source: { subagent: { other: "guardian" } }, thread_source: "
 const turn = (model, more = {}) => json({ timestamp: "x", type: "turn_context", payload: { turn_id: "1", cwd: "/x", model, collaboration_mode: { settings: { model: "gpt-1-nested" } } }, ...more });
 const said = (text) => json({ timestamp: "x", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text }] } });
 // The logs are open in this process, as they are in Codex: its real files are looked up.
-// `logs`: the lines of each, the last one written last. `argv`: Codex's arguments.
-function codex(t, logs, argv = [], edit) {
+// `logs`: the lines of each, in the order they are listed. `argv`: Codex's arguments.
+// `times`: when each was written, the last one last if not given.
+function codex(t, logs, argv = [], edit, times = logs.map((_, i) => 1000 + i)) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "plan-watch-codex-")));
   const folder = join(home, "sessions", "2026", "01", "02");
   mkdirSync(folder, { recursive: true });
   const open = logs.map((lines, i) => {
     const file = join(folder, `rollout-${i}.jsonl`);
     writeFileSync(file, `${lines.join("\n")}\n`);
-    utimesSync(file, 1000 + i, 1000 + i);
+    utimesSync(file, times[i], times[i]);
     return openSync(file, "r");
   });
   t.after(() => { open.forEach((file) => closeSync(file)); rmSync(home, { recursive: true, force: true }); });
@@ -113,7 +114,10 @@ test("Codex's model is that of the last turn in its log, before the arguments", 
   assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra"), said("x"), turn("gpt-6.2-neon"), said("x")]]), "gpt-6.2-neon");
   assert.equal(codex(t, [[meta(), turn("gpt-6.3-astra")]], ["--model", "gpt-6.2"]), "gpt-6.3-astra");
   assert.equal(codex(t, [[meta({ thread_source: undefined }), turn("gpt-6.3-astra")]]), "gpt-6.3-astra", "as an older log has it");
-  assert.equal(codex(t, [[meta(), turn("gpt-6.2")], [meta(), turn("gpt-6.3-astra")]]), "gpt-6.3-astra", "the log written last");
+  const two = [[meta(), turn("gpt-6.2")], [meta(), turn("gpt-6.3-astra")]];
+  assert.equal(codex(t, two, [], undefined, [1000, 2000]), "gpt-6.3-astra", "the log written last");
+  assert.equal(codex(t, two, [], undefined, [2000, 1000]), "gpt-6.2", "wherever it is in the list");
+  assert.equal(codex(t, [[meta(), turn("gpt-6.2"), turn("gpt-6.3-astra").replaceAll(":", "\t:\t \r")]]), "gpt-6.3-astra", "with any space around the colons");
 });
 
 test("Codex's internal reviewers don't decide its model", unix, (t) => {
@@ -136,8 +140,59 @@ test("text in Codex's log never gives a model", unix, (t) => {
     json({ type: "event_msg", payload: { type: "turn_context", model: "gpt-1-low" } }), low.slice(0, -1), `${low}}`, `x${low}`, "@ t9 - gpt-1-low"];
   assert.equal(codex(t, [lines]), "gpt-6.3-astra");
   for (const strange of ["gpt-6; SECRET", "SECRET", null, { model: "gpt-1-low" }]) assert.equal(codex(t, [[meta(), turn("gpt-6.2"), turn(strange)]]), null, "nor does an older turn");
+  assert.equal(codex(t, [[meta(), turn("gpt-6.2"), json({ type: "turn_context", payload: {} })]], ["-m", "gpt-6.1"]), "gpt-6.1", "nor before a turn without one");
   assert.equal(codex(t, [[said(meta()), turn("gpt-1-low")]]), null);
   assert.equal(codex(t, [["not json", turn("gpt-1-low")], []]), null);
+});
+
+const NO_MODELS = ["/tmp/anthropic.gpt-private", "/tmp/anthropic.claude-private", "/tmp/us.anthropic.claude-private", "my.anthropic.claude-private", "anthropic.gpt-6", "anthropic.opus", "gpt-6\"test", "gpt-6\\test", "\"gpt-6", "claude-\"x",
+  "gpt-6:private", "gpt-6@20260101", "gpt-6[1m]", "gemini-4:0", "claude-opus-5-6:private", "claude-opus-5-6@private", "claude-opus-5-6[private]", "claude-opus-5-6[1m][1m]", "opus:0", "opus@20260101", "arn:aws:bedrock:private/anthropic.claude-opus-5-6", "arn:aws:bedrock:us-east-1:1:private/x"];
+
+test("only a whole value is a model, not a part of it", unix, (t) => {
+  const asked = (values) => {
+    const { text, models } = run(t, values.map((value, i) => terminal(`t${i}`, { status: { app: "agy", state: "working" }, ...front(21, "agy", "--model", value) })));
+    assert.doesNotMatch(text.slice(text.lastIndexOf("--\n")), /private|test/); // before it are the names of processes
+    return values.map((_, i) => models.get(`t${i}`).model);
+  };
+  assert.deepEqual(asked(NO_MODELS), NO_MODELS.map(() => null));
+  const own = "claude-opus-5-6-20260101-v1", arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/";
+  const valid = [own, `${own}:0`, `anthropic.${own}:0`, ...["us", "eu", "apac", "jp", "au", "ca", "global", "us-gov"].map((region) => `${region}.anthropic.${own}:0`), `us.anthropic.${own}:0[1m]`, `anthropic.${own}:0:200k`,
+    `${arn}global.anthropic.${own}:0`, `arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.${own}:0`, `${own}@20260101`, `${own}@default[1m]`, `${own}[1m]`];
+  assert.deepEqual(asked(valid), valid.map(() => own));
+  const short = ["opus", "sonnet", "haiku", "fable", "opusplan"];
+  assert.deepEqual(asked([...short, ...short.map((name) => `${name}[1m]`), "gpt-6.3-astra", "gemini-4-neon-high"]), [...short, ...short, "gpt-6.3-astra", "gemini-4-neon-high"]);
+  // And so in a log and a transcript.
+  for (const value of NO_MODELS.slice(0, 11)) {
+    assert.equal(codex(t, [[meta(), turn(value)]]), null, value);
+    assert.equal(model(t, claude(`${answer(value)}\n`)), null, value);
+  }
+});
+
+test("a log with a very long first record is not used", unix, (t) => {
+  const log = (size) => [[meta({ base_instructions: { text: "x".repeat(size) } }), turn("gpt-6.3-astra")]];
+  assert.equal(codex(t, log(200000)), "gpt-6.3-astra");
+  assert.equal(codex(t, log(300000), ["-m", "gpt-6.2"]), "gpt-6.2");
+});
+
+test("an lsof that is ended counts for nothing, and its child doesn't stay", { skip: process.platform !== "darwin" }, async (t) => {
+  // It prints a log and starts a child that keeps its output open.
+  const lsof = async (then) => {
+    let mark;
+    const found = codex(t, [[meta(), turn("gpt-6.3-astra")]], ["-m", "gpt-6.2"], (script, home, folder) => {
+      mark = join(folder, "child");
+      writeFileSync(join(home, "lsof"), `#!/bin/sh\nprintf 'p${PID}\\nn${folder}/rollout-0.jsonl\\n'\nsleep 15 &\necho $! > ${mark}\n${then}\n`, { mode: 0o700 });
+      return script;
+    });
+    const child = Number(readFileSync(mark, "utf8")), runs = () => { try { return process.kill(child, 0); } catch { return false; } };
+    assert.ok(child > 1);
+    for (let i = 0; i < 20 && runs(); i++) await new Promise((done) => setTimeout(done, 50));
+    assert.equal(runs(), false);
+    return found;
+  };
+  const began = Date.now();
+  assert.equal(await lsof("wait"), "gpt-6.2");
+  assert.equal(await lsof("exit 1"), "gpt-6.3-astra", "one that ended by itself has printed all");
+  assert.ok(Date.now() - began < 12000);
 });
 
 test("no log, and an lsof that is missing or hangs, leave Codex's arguments", unix, (t) => {
@@ -251,6 +306,11 @@ test("Linux: Codex's open log comes from /proc", unix, (t) => {
     mkdirSync(fd);
     symlinkSync("/dev/null", join(fd, "0"));
     symlinkSync(join(home, ".claude/sessions/2026/01/02/rollout-0.jsonl"), join(fd, "3"));
+    // One that would never end is not read.
+    const pipe = join(home, ".claude/sessions/2026/01/02/rollout-1.jsonl");
+    execFileSync("mkfifo", [pipe]);
+    utimesSync(join(home, ".claude/sessions/2026/01/02/rollout-0.jsonl"), 1000, 1000);
+    symlinkSync(pipe, join(fd, "4"));
     return edited;
   });
   assert.equal(models.get("t1").model, "gpt-6.3-astra");

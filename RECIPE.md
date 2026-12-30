@@ -56,8 +56,10 @@ Finder from the space list or Files.
   on macOS and in `/proc/<pid>/fd` on Linux, and only while Codex works. Limit
   the time `lsof` gets. Internal reviewer sessions are open there too: use only
   a log whose first record has the source `cli` and, where given, the thread
-  source `user`. Without a log, use the argument.
+  source `user`. Read only regular files, and of the first record at most
+  256 KB. Drop a list that was cut short. Without a log, use the argument.
 - Let nothing but a model name that fits a strict pattern out of the script.
+  The whole value has to fit: never cut a name out of a path or other text.
 - Use Herdr's theme, muted secondary text and the terminal font for
   limit tags. Full shows a six-pixel bar, percent, countdown and local
   reset time per window. Remaining capacity is green, yellow or red.

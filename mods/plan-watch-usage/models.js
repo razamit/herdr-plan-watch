@@ -4,9 +4,14 @@
 
 // A model's id, or Claude Code's short name for one. Nothing else leaves the script.
 const ID = String.raw`(claude|gpt|gemini)-[a-z0-9][a-z0-9.-]*|opus|sonnet|haiku|fable|opusplan`;
+// The whole value has to be one. Around a Claude model's id can be what Bedrock and Vertex
+// add: an ARN, a region, a version or a date. "[1m]" can also follow a short name.
 const MODEL = String.raw`
-  function model(id) {
-    sub(/^.*anthropic\./, "", id); sub(/[@:[].*$/, "", id)
+  function model(id,  bare) {
+    if (id !~ /^(gpt|gemini)-/) sub(/\[1[mM]\]$/, "", id)
+    bare = id
+    sub(/^(arn:aws[a-z-]*:bedrock:[a-z0-9-]*:[0-9]*:(inference-profile|foundation-model)\/)?((us|us-gov|eu|apac|jp|au|ca|global)\.)?anthropic\./, "", bare)
+    if (bare ~ /^claude-/) { id = bare; sub(/(@([0-9]+|default|latest)|:[0-9]+(:[0-9]+k)?)$/, "", id) }
     return length(id) <= 40 && id ~ /^(${ID})$/ ? id : "-"
   }`;
 
@@ -56,17 +61,18 @@ const STARTS = String.raw`
   }`;
 
 // Whether a line is one whole JSON object. `said` gets its fields and those one level down,
-// strings as they are and other values with a ":" in front. Without its escaped quotes,
-// every second piece between quotes is a string, so text that looks like a field is none.
+// strings as they are and other values with a ":" in front. With a "?" for each escaped
+// quote or backslash, every second piece between quotes is a string, so text that looks like
+// a field is none, and a string that had one is no model.
 const WHOLE = String.raw`
   function whole(line,  piece, count, i, j, text, value, mark, depth, key) {
     split("", said)
-    gsub(/\\\\/, "", line); gsub(/\\"/, "", line)
+    gsub(/\\\\/, "?", line); gsub(/\\"/, "?", line)
     count = split(line, piece, "\"")
     for (i = 1; i <= count; i += 2) {
       text = piece[i]
-      if (i > 1 && text ~ /^ *:/) {
-        value = text; sub(/^ *: */, "", value)
+      if (i > 1 && text ~ /^[ \t\r]*:/) {
+        value = text; sub(/^[ \t\r]*:[ \t\r]*/, "", value)
         value = value == "" ? piece[i + 1] : ":" value
         if (depth == 1) { key = piece[i - 1]; said[key] = value }
         if (depth == 2) said[key, piece[i - 1]] = value
@@ -86,7 +92,7 @@ const WHOLE = String.raw`
 // field of an answer's message or a turn's record counts, found by its place in a line that
 // is whole. Headers start with "@", and every line of a transcript with a space. All that is
 // printed has to fit its pattern here. With `again`, a session or sub-agent without a model
-// is printed as LISTED did. An older turn doesn't stand in for one with a strange model.
+// is printed as LISTED did. An older turn doesn't stand in for one with a strange model or none.
 const ANSWER = String.raw`${MODEL}${WHOLE}
   function answer(line) {
     if (!whole(line)) return "-"
@@ -107,11 +113,13 @@ const ANSWER = String.raw`${MODEL}${WHOLE}
     else print address, record, (found == "-" ? model(asked) : found)
   }
   /^@/ { done(); address = $2; record = $3; pid = $4; asked = $5; codex = pid ~ /^codex/; lines = 0; next }
-  /^ [{]/ && (codex ? /"turn_context"/ : /"assistant"/) && /"model"/ { line[++lines] = substr($0, 2) }
+  /^ [{]/ && (codex ? /"turn_context"/ : /"assistant"/ && /"model"/) { line[++lines] = substr($0, 2) }
   END { done() }`;
 
 // Codex keeps the logs of its session open, also those of its internal reviewers, which have
-// a model of their own. The first record of a log says whose it is.
+// a model of their own. The first record of a log says whose it is. It is about 20 KB: one
+// that is longer than this many bytes is cut, so it is not whole and the log not used.
+const RECORD = 262144;
 const OWN = String.raw`${WHOLE}
   NR == 1 {
     own = whole($0) && said["type"] == "session_meta" && said["payload", "source"] == "cli"
@@ -122,7 +130,9 @@ const OWN = String.raw`${WHOLE}
 
 // "codex<pid> file" for the log of each of these processes, given with commas between: the
 // one written last, when there are more. Linux has the open files in /proc, printed here as
-// lsof does. An lsof that hangs is ended after 3 seconds, and its models stay unknown.
+// lsof does. An lsof that hangs is ended after 3 seconds, and what it printed is dropped, as
+// a newer log can be missing. It runs in a process group of its own (set -m), which ends
+// with it, and the list ends at a line of its own: a child of lsof can't hold it open.
 const LOGS = String.raw`
   opened() {
     if [ "$system" = Linux ]; then
@@ -131,12 +141,19 @@ const LOGS = String.raw`
         ls -l "/proc/$pid/fd" | sed -n 's/^.* -> /n/p'
       done
     else
-      lsof -a -w -n -P -p "$1" -Fn &
-      job=$!
-      ( trap 'kill $nap; exit' TERM; sleep 3 & nap=$!; wait $nap; kill -9 $job ) >/dev/null &
-      guard=$!
-      wait $job
-      kill $guard
+      {
+        set -m
+        lsof -a -w -n -P -p "$1" -Fn </dev/null &
+        job=$!
+        set +m
+        ( trap 'kill $nap; exit' TERM; sleep 3 & nap=$!; wait $nap; kill -9 -$job || kill -9 $job ) >/dev/null &
+        guard=$!
+        wait $job
+        ended=$?
+        kill $guard
+        kill -9 -$job
+        printf '\nended %s\n' "$ended"
+      } | awk '/^ended / { if ($2 <= 128) for (i = 1; i <= n; i++) print line[i]; exit } { line[++n] = $0 }'
     fi
   }
   logs() {
@@ -145,9 +162,9 @@ const LOGS = String.raw`
         p*) pid=${"${text#p}"}; best= ;;
         n/*/sessions/*/rollout-*.jsonl)
           file=${"${text#n}"}
-          [ -r "$file" ] || continue
+          [ -f "$file" ] && [ -r "$file" ] || continue
           if [ -n "$best" ] && ! [ "$file" -nt "$best" ]; then continue; fi
-          awk '${OWN}' < "$file" || continue
+          dd if="$file" bs=${RECORD} count=1 | awk '${OWN}' || continue
           best=$file
           printf 'codex%s %s\n' "$pid" "$file" ;;
       esac
@@ -185,7 +202,7 @@ export const MODELS = String.raw`${STARTS}${LOGS}
         -) continue ;;
         codex*)
           file=$(printf '%s\n' "$logs" | sed -n "s/^$pid //p" | tail -n 1)
-          [ -r "$file" ] && { tail -c "$2" "$file" | sed '1d;s/^/ /'; echo; }
+          [ -f "$file" ] && { tail -c "$2" "$file" | sed '1d;s/^/ /'; echo; }
           continue ;;
       esac
       if [ "$pid" != "$last" ]; then

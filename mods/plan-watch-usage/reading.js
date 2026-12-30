@@ -11,12 +11,12 @@ import { LISTED, MODELS, parseModels } from "./models.js";
 const LIST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // The live terminals: "address pid created_ms" each, after an "ok". Asking for them each
-// time keeps the process right when a terminal's program was replaced. Without its escaped
-// quotes, every second piece between quotes is a string; a terminal is an object four deep.
+// time keeps the process right when a terminal's program was replaced. With a "?" for each
+// escaped quote or backslash, every second piece between quotes is a string; a terminal is an object four deep.
 // Below that are its status, the program in front with its arguments, and its records.
 const TERMINALS = String.raw`${LISTED}
   !ok && /"terminals"/ {
-    gsub(/\\\\/, ""); gsub(/\\"/, "")
+    gsub(/\\\\/, "?"); gsub(/\\"/, "?")
     count = split($0, piece, "\"")
     depth = 0; list = ""
     for (i = 1; i <= count; i += 2) {
