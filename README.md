@@ -263,7 +263,8 @@ that has no file.
   first script takes the `--model` argument of Codex and Antigravity. For
   Claude Code it reads the session's ID in `~/.claude/sessions` and the last
   128 KB of the transcripts of working sessions and sub-agents, for the
-  model field of the last answer. Terminal lists, environments, arguments
+  model field of the last answer. Where those hold no answer, it reads the
+  last 1 MB. Terminal lists, environments, arguments
   and transcripts can hold secrets, so they are filtered on the machine they
   are on, before anything is printed. Only figures, process IDs, program
   names, model names, terminal addresses and sub-agent IDs reach the mod,

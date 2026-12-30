@@ -24,8 +24,9 @@ export const LISTED = String.raw`${MODEL}
   }`;
 
 // Claude Code's own file on a process names its session, and the session's transcript has
-// the model of every answer. Only the end of a transcript is read, once.
-const TAIL = 131072;
+// the model of every answer. Only the end of a transcript is read. One line can be longer
+// than that, such as a tool's result, so when no answer is in it, more is read, up to a limit.
+const TAIL = 131072, LIMIT = 1048576;
 
 // When each of these processes started, in seconds: " pid=start" each. macOS gives the
 // time it has run, Linux the ticks since the machine started.
@@ -56,6 +57,7 @@ const STARTS = String.raw`
 // this and tools with a model of their own: only the model field of an answer's message
 // counts, found by its place in a line that is whole. Headers start with "@", and every
 // line of a transcript with a space. All that is printed has to fit its pattern here.
+// With `again`, a Claude session or sub-agent without an answer is printed as LISTED did.
 const ANSWER = String.raw`${MODEL}
   function answer(line,  piece, count, i, j, text, value, mark, depth, key, type, id) {
     gsub(/\\\\/, "", line); gsub(/\\"/, "", line)
@@ -85,26 +87,37 @@ const ANSWER = String.raw`${MODEL}
     if (record != "-" && (record !~ /^a[0-9a-f]+$/ || length(record) != 17)) return
     found = "-"
     while (lines > 0 && found == "-") found = answer(line[lines--])
-    print address, record, (found == "-" ? model(asked) : found)
+    if (again && found == "-" && pid ~ /^[0-9]+$/) print "@", address, record, pid, model(asked)
+    else print address, record, (found == "-" ? model(asked) : found)
   }
-  /^@/ { done(); address = $2; record = $3; asked = $4; lines = 0; next }
+  /^@/ { done(); address = $2; record = $3; pid = $4; asked = $5; lines = 0; next }
   /^ [{]/ && /"assistant"/ && /"model"/ { line[++lines] = substr($0, 2) }
   END { done() }`;
 
 // models "<what LISTED printed>": "address record model" each, "-" for an unknown model.
+// `ends` does it for the last bytes of the transcripts, as many as its second argument.
 // A file on a process with this ID that ran before is left alone: it was made before this
 // one started. Whole seconds and two clocks can differ a little. The first line of a
 // transcript's end is dropped, as it is cut, or the first of the session, which is no answer.
 export const MODELS = String.raw`${STARTS}
   models() {
     claude=${"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"}
-    last=
     pids=$(printf '%s\n' "$1" | awk '$1 == "@" && $4 != "-" && !seen[$4]++ { printf "%s%s", comma, $4; comma = "," }')
     began=
     [ -z "$pids" ] || began="$(starts "$pids") "
+    near=$(ends "$1" ${TAIL} 1)
+    case $near in
+      *@*)
+        printf '%s\n' "$near" | sed '/^@/d'
+        ends "$(printf '%s\n' "$near" | sed -n '/^@/p')" ${LIMIT} ;;
+      *) printf '%s\n' "$near" ;;
+    esac
+  }
+  ends() {
+    last=
     printf '%s\n' "$1" | while read -r mark address record pid asked; do
       [ "$mark" = @ ] || continue
-      printf '@ %s %s %s\n' "$address" "$record" "$asked"
+      printf '@ %s %s %s %s\n' "$address" "$record" "$pid" "$asked"
       [ "$pid" != - ] || continue
       if [ "$pid" != "$last" ]; then
         last=$pid; base=; about=
@@ -127,8 +140,8 @@ export const MODELS = String.raw`${STARTS}
       fi
       [ -n "$base" ] || continue
       if [ "$record" = - ]; then file=$base.jsonl; else file=$base/subagents/agent-$record.jsonl; fi
-      [ -r "$file" ] && { tail -c ${TAIL} "$file" | sed '1d;s/^/ /'; echo; }
-    done | awk '${ANSWER}'
+      [ -r "$file" ] && { tail -c "$2" "$file" | sed '1d;s/^/ /'; echo; }
+    done | awk -v again="$3" '${ANSWER}'
   }`;
 
 // What it printed: address -> { working, model, agents }, `agents` being the models of its
@@ -149,14 +162,14 @@ const LINE = new RegExp(`^(t[0-9a-z]{1,11}) (-|a[0-9a-f]{16}) (-|${ID})$`);
 const programKey = (program) => program?.key ?? program?.name ?? null;
 
 // The new reading for the sessions open now, with the last known model of those that aren't
-// working: they have it at once when they start again. Another program in the same terminal
-// starts anew.
+// working, which have it at once when they start again, and of those whose model could not
+// be read this time. Another program in the same terminal starts anew.
 export function keepModels(models, before, open) {
   const kept = new Map();
   for (const { address, program: runs } of open) {
     const program = programKey(runs), now = models.get(address), old = before?.get(address);
     const last = old?.program === program ? old.model : null;
-    if (now?.working) kept.set(address, { ...now, program });
+    if (now?.working) kept.set(address, { ...now, model: now.model ?? last, program });
     else if (now || last) kept.set(address, { working: false, model: last, agents: now?.agents ?? [], program });
   }
   return kept;

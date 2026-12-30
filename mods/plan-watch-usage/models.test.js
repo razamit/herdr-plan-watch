@@ -162,7 +162,24 @@ test("Linux: the start comes from /proc", unix, (t) => {
 test("a long transcript is read from its end, also when that cuts a line", unix, (t) => {
   const long = answer("claude-haiku-9", {}, [{ type: "text", text: "x".repeat(200000) }]);
   assert.equal(model(t, claude(`${long}\n${answer("claude-opus-5-6")}\n`)), "claude-opus-5-6");
-  assert.equal(model(t, claude(`${answer("claude-opus-5-6")}\n${long}\n`)), null);
+  assert.equal(model(t, claude(`${answer("claude-opus-5-6")}\n${long}\n`)), "claude-haiku-9");
+});
+
+test("an answer before a line longer than the first read is found, up to a limit", unix, (t) => {
+  const line = (size) => json({ type: "user", message: { role: "user", content: `${"x".repeat(size)} ${answer("claude-haiku-9")}` } });
+  const opus = answer("claude-opus-5-6"), agent = `projects/p/${SESSION}/subagents/agent-${AGENT}.jsonl`;
+  const read = (size, ...argv) => {
+    const after = `${opus}\n${line(size)}\n`;
+    const own = terminal("t1", { ...front(PID, "claude", ...argv), records: { [AGENT]: { state: "working" } } });
+    const { text, models } = run(t, [own, terminal("t2", front(PID, "claude"))], claude(after, { [agent]: FIRST + after }));
+    assert.ok(parseReading(text).processes.length > 1);
+    assert.doesNotMatch(text, /^@|xxx/m);
+    return [models.get("t1"), models.get("t2").model];
+  };
+  const both = (own, sub) => ({ working: true, model: own, agents: [sub] });
+  assert.deepEqual(read(200000, "--model", "sonnet"), [both("claude-opus-5-6", "claude-opus-5-6"), "claude-opus-5-6"]);
+  assert.deepEqual(read(1100000), [both(null, null), null]);
+  assert.deepEqual(read(1100000, "--model", "sonnet"), [both("sonnet", null), null]);
 });
 
 test("only lines of the right form are read", () => {
@@ -210,6 +227,17 @@ test("another program in the same terminal doesn't get the model, and a closed s
   assert.deepEqual(said(at(CODEX), codex), ["Codex 1"]);
   assert.deepEqual(said(at(CODEX), keepModels(parseModels(["t1 - gpt-6.3-astra"]), codex, at(CODEX))), ["Astra 1"]);
   assert.equal(keepModels(parseModels(["t1 - opus"]), claude, []).size, 0);
+});
+
+test("a working session whose model can't be read keeps its last one", () => {
+  const at = (program) => [{ address: "t1", status: "working", program }];
+  const keep = (id, before, program = CLAUDE) => keepModels(parseModels([`t1 - ${id}`]), before, at(program));
+  const blank = keep("-", keep("claude-opus-5-6", null));
+  assert.deepEqual(blank.get("t1"), { working: true, model: "claude-opus-5-6", agents: [], program: "claude" });
+  assert.equal(keep("-", blank).get("t1").model, "claude-opus-5-6");
+  assert.equal(keep("claude-fable-5-2", blank).get("t1").model, "claude-fable-5-2");
+  assert.equal(keep("-", blank, CODEX).get("t1").model, null);
+  assert.equal(workingModels(at(CLAUDE), keep("-", null))[0].name, "Claude");
 });
 
 test("rows wrap as drawn, with letters in a narrow panel", () => {

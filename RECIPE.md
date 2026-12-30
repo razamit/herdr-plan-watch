@@ -46,8 +46,11 @@ Finder from the space list or Files.
   lines for a machine, the spinner stays and the count of working sessions
   goes, unless there are no models to show.
 - Take Claude's model from the last answer in the session's transcript, by its
-  place in the JSON, since a transcript can quote anything. The arguments are
-  only a fallback, as the model can change. Let nothing but a model name that
+  place in the JSON, since a transcript can quote anything. Read the last
+  128 KB, and the last 1 MB only when those hold no answer, as one line can be
+  longer than 128 KB. The arguments are only a fallback, as the model can
+  change. A working session whose model can't be read keeps the last one known
+  for the same program in that terminal. Let nothing but a model name that
   fits a strict pattern out of the script.
 - Use Herdr's theme, muted secondary text and the terminal font for
   limit tags. Full shows a six-pixel bar, percent, countdown and local
