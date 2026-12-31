@@ -27,6 +27,10 @@ class CollectorTest(unittest.TestCase):
                          CODEX_HOME=str(self.home / ".codex"))
         env.start()
         self.addCleanup(env.stop)
+        # Claude's limits have their own tests. Here its CLI must never be reached.
+        claude = patch.dict(sys.modules, claude_limits=None)
+        claude.start()
+        self.addCleanup(claude.stop)
         cache = patch.object(collect, "CACHE", self.cache)
         cache.start()
         self.addCleanup(cache.stop)

@@ -29,7 +29,7 @@ FOLDERS += [Path(p) for p in ("/opt/homebrew/bin", "/usr/local/bin",
                               "/Applications/Codex.app/Contents/Resources",
                               "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin")]
 INTERVAL = {"codex": 180, "agy": 600}
-LABEL = {"codex": "Codex", "agy": "Antigravity"}
+LABEL = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
 WINDOWS = {"5h": (300, "primary"), "7d": (10080, "secondary")}
 
 
@@ -159,32 +159,41 @@ def valid_cache(data):
 
 
 def cached(name):
+    return kept(cache_file(name, "json"))
+
+
+def kept(path):
+    """The reading in this file, {} without a sound one."""
     try:
-        data = json.loads(cache_file(name, "json").read_bytes())
+        data = json.loads(path.read_bytes())
         return data if valid_cache(data) else {}
     except (OSError, ValueError):
         return {}
+
+
+def keep(path, at, windows, **extra):
+    """Save a reading, with the five-hour figures before it for the forecast."""
+    old = kept(path)
+    samples = []
+    if "5h" in windows:
+        used, reset = windows["5h"]
+        prev, end = old.get("windows", {}).get("5h", [0, None])
+        if reset == end and used >= prev:
+            samples = [s for s in old.get("samples", []) if at - 1320 <= s[0] < at]
+        samples.append([at, used])
+    snapshot = dict(at=at, windows=windows, samples=samples[-9:], **extra)
+    if not valid_cache(snapshot):
+        return
+    with tempfile.NamedTemporaryFile("w", dir=CACHE, delete=False) as tmp:
+        json.dump(snapshot, tmp)
+    os.replace(tmp.name, path)
 
 
 def refresh(name, binary):
     windows, credits = (codex_limits if name == "codex" else agy_limits)(binary)
     if not windows or any(not 0 <= used <= 100 for used, _ in windows.values()):
         return
-    now = time.time()
-    old = cached(name)
-    samples = []
-    if "5h" in windows:
-        used, reset = windows["5h"]
-        prev, end = old.get("windows", {}).get("5h", [0, None])
-        if reset == end and used >= prev:
-            samples = [s for s in old.get("samples", []) if now - 1320 <= s[0] < now]
-        samples.append([now, used])
-    snapshot = dict(at=now, windows=windows, credits=credits, samples=samples[-9:])
-    if not valid_cache(snapshot):
-        return
-    with tempfile.NamedTemporaryFile("w", dir=CACHE, delete=False) as tmp:
-        json.dump(snapshot, tmp)
-    os.replace(tmp.name, cache_file(name, "json"))
+    keep(cache_file(name, "json"), time.time(), windows, credits=credits)
 
 
 def snapshot(name, now):
@@ -196,9 +205,16 @@ def snapshot(name, now):
         raise OSError("Unsafe cache directory")
     CACHE.chmod(0o700)
     data = cached(name)
-    marker = cache_file(name, "attempt")
+    refresh_when_due(cache_file(name, "attempt"), INTERVAL[name], data.get("at", 0),
+                     [__file__, "--refresh", name, binary])
+    return data
+
+
+def refresh_when_due(marker, interval, at, script):
+    """Start this script in the background, unless the last reading or attempt is recent."""
     with marker.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        now = time.time()  # after the wait, or another's attempt would lie in the future
         lock.seek(0)
         try:
             last = float(lock.read())
@@ -206,16 +222,14 @@ def snapshot(name, now):
                 last = 0
         except ValueError:
             last = 0
-        if now - max(last, data.get("at", 0)) < INTERVAL[name]:
-            return data
+        if now - max(last, at) < interval:
+            return
         lock.seek(0)
         lock.truncate()
         lock.write(str(now))
         lock.flush()
-        subprocess.Popen([sys.executable, __file__, "--refresh", name, binary],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    return data
+        subprocess.Popen([sys.executable, *script], stdin=subprocess.DEVNULL, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def countdown(minutes):
@@ -315,6 +329,18 @@ def merge_windows(card, family, rows, stamp):
     return newer or not original
 
 
+def display(report, family, index, place=None):
+    """List the card in its family's group. A new group goes to `place`, or last."""
+    groups = report.get("displayGroups")
+    if isinstance(groups, list) and not any(
+            member["index"] == index for group in groups for member in group["members"]):
+        group = next((g for g in groups if g["family"] == family), None)
+        if group is None:
+            group = dict(family=family, label=LABEL[family], members=[])
+            groups.insert(len(groups) if place is None else place, group)
+        group["members"].append(dict(index=index, alsoIn=[]))
+
+
 def add_provider(report, family, data, now):
     rows = {}
     for tag, (_, reset) in data["windows"].items():
@@ -348,14 +374,7 @@ def add_provider(report, family, data, now):
     if age >= 30 and any((w.get("fetchedAtMs") or card.get("fetchedAtMs") or 0) > stamp
                          for w in card.get("windows") or []):
         return
-    groups = report.get("displayGroups")
-    if isinstance(groups, list) and not any(
-            member["index"] == index for group in groups for member in group["members"]):
-        group = next((g for g in groups if g["family"] == family), None)
-        if group is None:
-            group = dict(family=family, label=LABEL[family], members=[])
-            groups.append(group)
-        group["members"].append(dict(index=index, alsoIn=[]))
+    display(report, family, index)
     if family == "codex":
         card["freeResets"] = free_resets(data.get("credits", []), now)
     if not merge_windows(card, family, rows, stamp):
@@ -429,16 +448,19 @@ def enrich(raw, args):
         return raw
     now = time.time()
     changed = False
-    for family in INTERVAL:
+    for family in (*INTERVAL, "claude"):
         if family not in policy:
             continue
         try:
-            data = snapshot(family, now)
-            if data:
-                candidate = copy.deepcopy(report)
+            candidate = copy.deepcopy(report)
+            if family == "claude":
+                sys.dont_write_bytecode = True  # a new file here would make Herdr reload the panel
+                import claude_limits
+                claude_limits.add(candidate, now)
+            elif data := snapshot(family, now):
                 add_provider(candidate, family, data, now)
-                if candidate != report:
-                    report, changed = candidate, True
+            if candidate != report:
+                report, changed = candidate, True
         except Exception:
             continue
     for card in report["providers"]:

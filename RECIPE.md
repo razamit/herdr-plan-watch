@@ -145,6 +145,12 @@ load.js does the sums, origin.js the second look and readings.js the runs.
 Run usagebar collect in v1 format via Python, with direct fallback.
 Run usagebar notify and pane-context directly. Use Codex app-server's
 account/rateLimits/read and Antigravity's agy usage for live data.
+For Claude run `claude -p "/usage"` (claude_limits.py) with no setting
+sources, no MCP servers, no saved session and JSON output. It uses no tokens
+and needs Claude Code signed in on that computer. Offline it prints the last
+figure without saying so. Take the figures, resets and time from
+`cachedUsageUtilization` in Claude Code's `.claude.json`, and only when the
+printed week agrees with it.
 Use Git, sh, PowerShell on Windows hosts, hc machine and macOS open
 as described in the [README](README.md).
 
@@ -215,12 +221,24 @@ still opens the browser.
 - Never let the status bar wait for a provider. Leave out limits that have
   reset since the reading, and a row that has none left. Mark readings of
   30 minutes or more with their age.
-- Respect the usagebar provider list before invoking either optional CLI.
+- Anthropic does not document `/usage` for scripts. Take a reading only from a
+  successful run with no turns, the signed-in account and a past time. On
+  anything else keep the last good reading with its own time, and without one
+  show what usagebar has. If a model answered, wait a day; if
+  the run hung, half an hour. End it with SIGTERM first, so that it removes its
+  session file. Run it in the cache folder, without `HC_*` and `CLAUDECODE*`.
+- The time on usagebar's Claude card says when it got the figures, not how old
+  they are, since idle sessions resend old ones. Compare a reading with the
+  reply time the filter keeps. Without one, anything usagebar got before the
+  reading is older, a later window wins, and within a window the higher
+  figure. Date the card by the oldest figure it shows. Change only the card of
+  the panel's own config folder and account.
+- Respect the usagebar provider list before invoking any optional CLI.
   In the Usage panel also respect the open-pane filter. The status bar has
   no list of panes, so there the provider list alone decides. Keep Codex
   snapshots separate by home.
-- Refresh Codex every three minutes and Antigravity every ten in detached
-  processes. Use at least three recent samples for five-hour projections.
+- Refresh Codex every three minutes, Claude every five and Antigravity every
+  ten in detached processes. Use at least three recent samples for five-hour projections.
   Use average pace for weekly limits. Discard predictions beyond reset.
 - Tell Codex limits apart by their length, not by primary or secondary. A plan
   with only a weekly limit sends it as primary, and then only 7d is shown.
@@ -236,6 +254,9 @@ still opens the browser.
 - With the status line filter on, an idle Claude session cannot replace
   newer limits and shows the newest ones itself. A drop after a limit reset
   still shows.
+- With no Claude session open, the Claude bars still follow work on another
+  computer within a few minutes. Offline their age grows, and a signed-out
+  Claude Code changes nothing in the panel.
 - The status bar prints its first two lines with no provider tool installed
   and nothing at all for broken input.
 - A missing optional CLI leaves usagebar usable. Reset times, warnings

@@ -55,7 +55,8 @@ file opens it in its default app. The tab strip follows the active tab.
   its root with Go 1.26 or later. Skip this if you already have usagebar.
 - Python 3.9 or later for the extra readings. Without it, the panel
   uses usagebar directly.
-- Optional signed-in Codex and Antigravity CLIs for live readings.
+- Optional signed-in Claude Code, Codex and Antigravity CLIs for live
+  readings.
   The first refresh runs in the background. Open **All** to see configured
   accounts without open panes.
 
@@ -70,9 +71,28 @@ file opens it in its default app. The tab strip follows the active tab.
 3. Press **Ctrl+Shift+L** and choose **Plan Watch**. Use the same picker
    to return to your previous layout.
 
-### Keep the Claude limits current (optional)
+### How the Claude limits stay current
 
-usagebar learns the Claude limits from Claude Code's status line. Each
+The limits belong to your account, so work on another computer counts too.
+While Usage refreshes, the panel has Claude Code renew them at most every
+five minutes, in the background. It runs `claude -p "/usage"`, which uses no
+tokens. This needs Claude Code signed in with a Claude plan on this
+computer, but no open session. There is nothing to set up.
+
+The figures and their time come from the usage figure that Claude Code
+saves in its settings file, `.claude.json`. Offline, that figure stays the
+same and the panel shows its real age. A five-hour bar appears only when
+your plan has that limit. The panel never replaces a newer figure with an
+older one, and never mixes accounts.
+
+Anthropic does not document this command for scripts, so an update of Claude
+Code may break it. The panel then keeps the last good reading, with its
+age, until usagebar has a newer one or the limit resets. If a run ever reaches a model, the panel waits
+a day before it tries again.
+
+### Filter old figures from the status line (optional)
+
+usagebar also learns the Claude limits from Claude Code's status line. Each
 session sends them on every redraw, and an idle one sends old figures that
 replace newer ones. `mods/plan-watch-usage/statusline.py` sits in between.
 It remembers the limits of the newest reply and makes every session send
@@ -124,7 +144,8 @@ remove the `statusLine` part.
 Each Claude config folder and account has its own newest limits. If you use
 more than one folder (`CLAUDE_CONFIG_DIR`), also add a `[[claude.profiles]]`
 entry for each, the default one included, to usagebar's `config.toml`.
-Without them usagebar keeps a single Claude reading for all.
+Without them usagebar keeps a single Claude reading for all. The panel
+renews only the folder it runs with itself, normally `~/.claude`.
 
 ### Status bar for Claude Code (optional)
 
@@ -277,12 +298,19 @@ that has no file.
   Chromium session and run macOS `security` to read a Keychain password.
   With `USAGEBAR_ENABLE_GROK_RPC=1`, it can run `grok agent stdio` as a
   billing fallback.
-- For collection only, Python runs usagebar and refreshes `codex app-server`
-  and `agy usage` in the background. Those CLIs may contact their providers.
-  Python checks the provider list in usagebar’s config first. The
-  collector makes no network requests and reads no credentials or session logs.
-  It caches limits, recent samples and reset details in the owner-only
-  `~/.cache/plan-watch` folder.
+- For collection only, Python runs usagebar and refreshes `codex app-server`,
+  `agy usage` and `claude -p "/usage"` in the background. Those CLIs may
+  contact their providers. Python checks the provider list in usagebar’s
+  config first. The collector makes no network requests itself and reads no
+  credentials or session logs. It caches limits, recent samples and reset
+  details in the owner-only `~/.cache/plan-watch` folder.
+- For Claude, the collector reads two things in Claude Code's settings file,
+  `.claude.json`: the saved usage figure with its time, and who is signed in,
+  to keep accounts apart. It keeps only percentages, reset times and the time
+  of the reading. The file name holds a hash of the config folder and
+  account. The `claude` run is stopped after 30 seconds. The panel adds no
+  keys or tokens to it. It starts in the cache folder, without your settings
+  or MCP servers.
 - The optional status line filter reads the end of the session's transcript
   to find the time of the last reply, and the signed-in address and
   organization in Claude Code's own `.claude.json` to keep accounts apart.

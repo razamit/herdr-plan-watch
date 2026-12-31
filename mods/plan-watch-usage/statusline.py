@@ -124,13 +124,21 @@ def is_old(limits, replied, known, newest):
     return False
 
 
-def account_file():
+def claude_settings():
+    """Claude Code's own file for this config folder: who is signed in, and more."""
+    return load(Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME).expanduser() / ".claude.json")
+
+
+def config_folder():
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or HOME / ".claude").expanduser().resolve()
+
+
+def account_file(login=None):
     """Where the newest limits of this Claude config folder and account are kept."""
-    custom = os.environ.get("CLAUDE_CONFIG_DIR")
-    login = load(Path(custom or HOME).expanduser() / ".claude.json").get("oauthAccount")
+    login = claude_settings().get("oauthAccount") if login is None else login
     login = login if isinstance(login, dict) else {}
-    account = json.dumps([str(Path(custom or HOME / ".claude").expanduser().resolve()),
-                          login.get("emailAddress"), login.get("organizationUuid")])
+    account = json.dumps([str(config_folder()), login.get("emailAddress"),
+                          login.get("organizationUuid")])
     CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
     if CACHE.is_symlink() or CACHE.stat().st_uid != os.getuid():
         raise OSError("Unsafe cache directory")
